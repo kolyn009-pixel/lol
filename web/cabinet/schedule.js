@@ -3,9 +3,9 @@
   'use strict';
   window.__lpNoReload = true;
   var T = C.legacy('teacher', 'schedule');
-  var STATUS = { SCHEDULED: 'Запланировано', PLANNED: 'Запланировано', PENDING: 'Ждёт подтверждения', IN_PROGRESS: 'Идёт', COMPLETED: 'Завершено', FINISHED: 'Завершено', CANCELLED: 'Отменено', CONFIRMED: 'Подтверждено' };
+  var STATUS = { SCHEDULED: 'Запланировано', PLANNED: 'Запланировано', PENDING: 'Ждёт подтверждения', IN_PROGRESS: 'Идёт', STARTED: 'Идёт', COMPLETED: 'Завершено', FINISHED: 'Завершено', CANCELLED: 'Отменено', CONFIRMED: 'Подтверждено' };
   var ERR = { invalid_start_time: 'Проверьте дату и время.', start_time_in_past: 'Выберите будущее время.', slot_unavailable: 'Это время уже занято.', program_not_found: 'Направление недоступно. Выберите другое.', cross_origin_forbidden: 'Обновите страницу и повторите.', unauthorized: 'Войдите заново.' };
-  var focus = null;
+  var focus = null, openModal = null;
   var weekOffset = 0, items = [], groups = [], tz = '', body, bar, grid, rangeEl, hadData = false;
 
   function p2(n) { return (n < 10 ? '0' : '') + n; }
@@ -27,7 +27,7 @@
     var r = range(), q = '?start=' + ymd(r.m) + 'T00:00:00&end=' + ymd(r.e) + 'T00:00:00&limit=500';
     return Promise.all([
       C.api('/teacher/crm/schedule' + q),
-      C.api('/teacher/group-lessons').catch(function () { return { items: [] }; })
+      C.api('/teacher/group-lessons?limit=400').catch(function () { return { items: [] }; })
     ]).then(function (a) {
       hadData = true; items = a[0].items || []; groups = (a[1].items || []).filter(function (g) {
         var d = String(g.start_time || '').slice(0, 10); return d >= ymd(r.m) && d < ymd(r.e);
@@ -91,8 +91,10 @@
     bd.append(C.el('p', '', fmtWhen(g)), C.el('p', '', [C.subjectLabel(g.subject), C.subjectLabel(g.study_goal)].filter(Boolean).join(' · ')));
     if (g.participants != null) bd.append(C.el('p', '', 'Были: ' + (g.attended || 0) + ' из ' + g.participants));
     var target = g.group_id ? '/app/cabinet/students.html?' + new URLSearchParams({ group: g.group_id, lesson: g.id }) : C.legacy('teacher', 'groups');
-    var a = C.el('div', 'sch-acts'); a.appendChild(C.button('Участники занятия', 'secondary', target)); bd.appendChild(a);
-    C.modal({ title: g.group_name || 'Групповое занятие', body: bd });
+    var a = C.el('div', 'sch-acts');
+    C.flowButtons(Object.assign({ kind: 'group_lesson' }, g)).forEach(function (b) { a.appendChild(b); });
+    a.appendChild(C.button('Участники занятия', 'secondary', target)); bd.appendChild(a);
+    openModal = C.modal({ title: g.group_name || 'Групповое занятие', body: bd });
   }
 
   function openLesson(l) {
@@ -112,18 +114,11 @@
     if (!cancelled) {
       var isDone = /Завершено/.test(st);
       if (!isDone) {
-        var open = C.button(/Идёт/.test(st) ? 'Открыть занятие' : 'Начать занятие', 'primary', function () {
-          var w = window.open('', '_blank');
-          busy(open, function () {
-            return post('/teacher/lesson/open-entry', { lesson_id: l.id }).then(function (r) {
-              if (r.meeting_url) { if (w) w.location = r.meeting_url; else location.href = r.meeting_url; C.toast('Занятие открыто'); load(); }
-              else { if (w) w.close(); C.toast('Занятие начато'); load(); }
-            }, function (e) { if (w) w.close(); throw e; });
-          });
-        });
-        acts.appendChild(open);
-        acts.appendChild(C.button('Перенести', 'secondary', function () { reschedulePanel(l, out, m, done, fail); }));
-        acts.appendChild(C.button('Отменить', 'secondary', function () { cancelPanel(l, out, m, done, fail); }));
+        C.flowButtons(l).forEach(function (b) { acts.appendChild(b); });
+        if (C.lessonState(l) === 'planned') {
+          acts.appendChild(C.button('Перенести', 'secondary', function () { reschedulePanel(l, out, m, done, fail); }));
+          acts.appendChild(C.button('Отменить', 'secondary', function () { cancelPanel(l, out, m, done, fail); }));
+        }
       }
       if (window.AdeliaLessonPayment) {
         var pw = C.el('div', 'sch-acts'); pw.style.marginTop = '0';
@@ -132,7 +127,7 @@
       }
     }
     bd.append(out, acts);
-    m = C.modal({ title: l.name || 'Занятие', body: bd });
+    m = openModal = C.modal({ title: l.name || 'Занятие', body: bd });
     document.addEventListener('adelia:lesson-payment-changed', function h() { document.removeEventListener('adelia:lesson-payment-changed', h); m.close(); setTimeout(load, 250); });
   }
 
@@ -317,6 +312,7 @@
       main.append(bar, grid);
       document.title = 'Расписание — Аделия';
       document.addEventListener('adelia:lesson-payment-changed', function () { setTimeout(load, 250); });
+      document.addEventListener('adelia:lesson-flow-changed', function () { if (openModal) { openModal.close(); openModal = null; } setTimeout(load, 250); });
       return load();
     }
   });

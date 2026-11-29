@@ -261,3 +261,10 @@ body.cab { margin: 0; background: var(--paper); color: var(--ink); font-family: 
 .cab-main [id] { scroll-margin-top: 88px; }
 .cab-more { bottom: calc(56px + env(safe-area-inset-bottom)); max-height: 65dvh; overflow-y: auto; }
 .cab-more [aria-current="page"] { color: var(--accent); font-weight: var(--text-ui-weight); }
+
+/* Комментарий при завершении урока */
+.c-ta { display: block; width: 100%; box-sizing: border-box; font: inherit; min-height: 88px; padding: 8px; margin: var(--space-1) 0; border: 1px solid var(--ink); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); resize: vertical; }
+
+/* Заявки: строка времени постоянного расписания */
+.req-slot { align-items: center; gap: var(--space-1); margin-top: var(--space-1); }
+.req-slot .pay-meta { min-width: 12em; }

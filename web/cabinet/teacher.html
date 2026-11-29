@@ -6,27 +6,34 @@
 <meta name="robots" content="noindex">
 <title>Сегодня — Аделия</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/app/assets/icons/adelia-mark-32.png">
-<link rel="stylesheet" href="/app/tokens.css">
-<link rel="stylesheet" href="/app/cabinet/cabinet.css?v=20261122-journal2">
-<link rel="stylesheet" href="/app/teacher_lesson_payment.css">
+<link rel="stylesheet" href="/app/tokens.css?v=20261122-journal2">
+<link rel="stylesheet" href="/app/cabinet/cabinet.css?v=20261129-teacher1">
+<link rel="stylesheet" href="/app/teacher_lesson_payment.css?v=20261129-teacher1">
 </head>
 <body class="cab">
 <noscript>Для работы кабинета нужен JavaScript.</noscript>
-<script src="/app/teacher_lesson_payment.js"></script>
-<script src="/app/cabinet/core.js?v=20261122-journal2"></script>
+<script src="/app/teacher_lesson_payment.js?v=20261129-teacher1"></script>
+<script src="/app/cabinet/core.js?v=20261129-teacher1"></script>
 <script>
 (function () {
   window.__lpNoReload = true; // модуль оплаты не «кликает» меню старого кабинета
   var T = C.classic('/app/teacher.html');
   var CAB = '/app/cabinet/';
-  var attentionLinks = { homework: 'homework.html', receipt: 'payments.html', message: 'messages.html' };
+  var attentionLinks = { homework: 'homework.html', receipt: 'payments.html', message: 'messages.html', request: 'requests.html' };
   var MENU = C.TEACHER_MENU;
   var WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
-  var body, tz, timer, loading = false, hadData = false;
+  var body, sub, tz, timer, loading = false, hadData = false;
 
   function todayIn(tz) {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz || undefined }).format(new Date()); }
     catch (e) { return new Date().toISOString().slice(0, 10); }
+  }
+
+  /* Дата в заголовке — в часовом поясе школы, как и время уроков. */
+  function dayTitle(zone) {
+    var o = { weekday: 'long', day: 'numeric', month: 'long' };
+    try { if (zone) o.timeZone = zone; return new Intl.DateTimeFormat('ru-RU', o).format(new Date()); }
+    catch (e) { delete o.timeZone; return new Intl.DateTimeFormat('ru-RU', o).format(new Date()); }
   }
 
   function lessonsSection(d) {
@@ -34,13 +41,13 @@
     var list = d.lessons || [];
     if (!list.length) { s.appendChild(C.empty('На сегодня занятий нет. Хороший день, чтобы проверить работы или написать ученикам.')); return s; }
     list.forEach(function (l) {
-      var acts = [];
+      var acts = C.flowButtons(l);
       if (l.kind === 'lesson' && window.AdeliaLessonPayment) {
         var x = Object.assign({}, l, { name: l.student_name || l.group_title, start_time: l.start_at });
         acts.push(window.AdeliaLessonPayment.buttons(x));
       }
       var query = new URLSearchParams({ date: String(l.start_at || '').slice(0, 10), id: l.id, kind: l.kind });
-      acts.push(C.button('Открыть', 'secondary', CAB + 'schedule.html?' + query));
+      acts.push(C.button('Подробнее', 'text', CAB + 'schedule.html?' + query));
       s.appendChild(C.lessonRow(l, { tz: d.tz, actions: acts }));
     });
     return s;
@@ -73,6 +80,7 @@
     var frag = document.createDocumentFragment();
     frag.append(lessonsSection(d), attentionSection(d), weekSection(d));
     body.replaceChildren(frag);
+    if (sub) sub.textContent = dayTitle(d.tz);
     var n = (d.attention || []).reduce(function (t, x) { return t + (Number(x.count) || 0); }, 0);
     C.setBell(n);
   }
@@ -90,12 +98,13 @@
     role: 'teacher', menu: MENU, active: 'today', notifications: '#attention',
     render: function (main) {
       var h = C.el('h1', 'cab-title', 'Сегодня');
-      var sub = C.el('p', 'cab-sub', new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' }));
+      sub = C.el('p', 'cab-sub', dayTitle(''));
       body = document.createElement('div'); body.setAttribute('aria-live', 'polite');
       for (var i = 0; i < 3; i++) body.appendChild(C.el('div', 'c-skel'));
       main.append(h, sub, body);
       document.title = 'Сегодня — Аделия';
       document.addEventListener('adelia:lesson-payment-changed', function () { setTimeout(load, 250); });
+      document.addEventListener('adelia:lesson-flow-changed', function () { setTimeout(load, 250); });
       document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
       timer = setInterval(function () { if (!document.hidden) load(); }, 60000);
       return load();

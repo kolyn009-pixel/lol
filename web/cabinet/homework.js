@@ -27,7 +27,7 @@
       var b = el('button', 'hw-tab', t[1] + ' · ' + n); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === t[0]));
       b.addEventListener('click', function () { tab = t[0]; paint(); }); tabs.appendChild(b);
     });
-    bar.appendChild(tabs); bar.appendChild(C.button('＋ Задать ДЗ', 'primary', '/app/teacher.html?classic=1')); f.appendChild(bar);
+    bar.appendChild(tabs); bar.appendChild(C.button('＋ Задать ДЗ', 'primary', C.legacy('teacher', 'homework'))); f.appendChild(bar);
     var s = C.section(String(TABS.map(function (t) { return t[0]; }).indexOf(tab) + 1).padStart(2, '0'), TABS.filter(function (t) { return t[0] === tab; })[0][1]);
     var rows = items.filter(function (h) { return inTab(h, tab); });
     if (!rows.length) s.appendChild(C.empty(tab === 'review' ? 'Работ на проверку нет. Когда ученик сдаст, она появится здесь.' : tab === 'assigned' ? 'Выданных работ нет.' : 'Проверенных работ пока нет.'));
@@ -127,7 +127,7 @@
 
   function load(quiet) {
     if (loading) return Promise.resolve(); loading = true;
-    return C.api('/teacher/homework-center').then(function (d) { items = d.items || []; loaded = true; paint(); C.setBell(items.filter(function (h) { return inTab(h, 'review'); }).length); },
+    return C.api('/teacher/homework-center').then(function (d) { items = d.items || []; loaded = true; paint(); },
       function (e) { if (e.status === 401) { location.replace(C.classic('/app/teacher.html')); return; } if (!loaded) root.replaceChildren(C.error(err(e), function () { load(); })); else if (!quiet) C.toast('Не удалось обновить.'); }).then(function () { loading = false; });
   }
 

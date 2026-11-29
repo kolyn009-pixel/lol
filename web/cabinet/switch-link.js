@@ -8,7 +8,10 @@
   if (!role) return;
 
   var current = new URL(location.href);
-  var next = '/app/cabinet/' + role + '.html';
+  var teacherApp = role === 'teacher' && /^\/teacher(\/|$)/.test(location.pathname);
+  var next = (teacherApp ? '/teacher/cabinet/' : '/app/cabinet/') + role + '.html';
+  /* Ярлыки установленного приложения (#schedule и т.п.) ведут в те же разделы «Журнала». */
+  var HASH_PAGE = { dashboard: 'teacher.html', schedule: 'schedule.html', groups: 'students.html?tab=groups', students: 'students.html', messages: 'messages.html', homework: 'homework.html', payments: 'payments.html' };
   var section = current.searchParams.get('section');
   var check;
   var navigationDone = false;
@@ -23,9 +26,32 @@
     try { return localStorage.getItem('adelia:cabinet') === 'old'; }
     catch (_) { return false; }
   }
+  function chosenJournal() {
+    try { return localStorage.getItem('adelia:cabinet') === 'new'; }
+    catch (_) { return false; }
+  }
+  function desktopApp() { return !!(window.adeliaDesktop && window.adeliaDesktop.desktop); }
+  /* Установленное приложение может открыть только страницы своей области (/teacher/ или /app/).
+     Перед переходом убеждаемся, что сервер действительно отдаёт там «Журнал». */
+  function reachable(url) {
+    return fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (t) { return t.indexOf('cabinet/core.js') >= 0; }, function () { return false; });
+  }
+  function journalTarget() {
+    if (current.searchParams.has('classic')) return null;
+    var hash = current.hash.replace(/^#/, '');
+    if (current.search) return null;
+    if (hash && !(role === 'teacher' && HASH_PAGE[hash])) return null;
+    var url = hash ? next.replace(/[^/]+$/, HASH_PAGE[hash]) : next;
+    if (!standalone()) return Promise.resolve(url);
+    if (desktopApp() && !chosenJournal()) return null;
+    if (role !== 'teacher' || (!teacherApp && !desktopApp())) return null;
+    return reachable(url.replace(/\?.*$/, '')).then(function (ok) { return ok ? url : null; });
+  }
 
   function addLink() {
-    if (standalone()) return;
+    if (standalone() && !desktopApp() && !teacherApp) return;
     var a = document.getElementById('cabSwitchLink');
     if (!a) {
       a = document.createElement('a');
@@ -33,7 +59,7 @@
       a.href = next;
       a.textContent = 'Кабинет «Журнал»';
       a.addEventListener('click', function () {
-        try { localStorage.removeItem('adelia:cabinet'); } catch (_) {}
+        try { localStorage.setItem('adelia:cabinet', 'new'); } catch (_) {}
       });
     }
     var host = document.querySelector('.header-actions, #root > header, .topbar');
@@ -78,13 +104,12 @@
       .then(function (session) {
         if (!session || session.authenticated !== true || (session.role || session.session?.role) !== role) return;
         authenticated = true;
-        if (!standalone() && !current.search && !current.hash && !prefersClassic()) {
-          navigationDone = true;
-          location.replace(next);
-          return;
-        }
-        addLink();
-        openSection();
+        var target = prefersClassic() ? null : journalTarget();
+        return Promise.resolve(target).then(function (url) {
+          if (url) { navigationDone = true; location.replace(url); return; }
+          addLink();
+          openSection();
+        });
       })
       .catch(function () { /* the current cabinet still handles connection and sign-in */ })
       .finally(function () { check = null; });
