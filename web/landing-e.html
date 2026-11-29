@@ -15,19 +15,21 @@
 <meta property="og:title" content="Аделия — физика и химия: школа, ОГЭ, ЕГЭ">
 <meta property="og:description" content="Школьная программа и подготовка к ОГЭ и ЕГЭ по физике, ОГЭ по химии — индивидуально или в мини-группе.">
 <meta property="og:url" content="https://adeliatutor.ru/">
-<meta property="og:image" content="https://adeliatutor.ru/app/assets/icons/adelia-mark-512.png">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://adeliatutor.ru/app/assets/og/adelia-og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Аделия — физика и химия онлайн: школа, ОГЭ, ЕГЭ">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/app/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="32x32" href="/app/assets/icons/adelia-mark-32.png?v=20261022-unified2">
 <link rel="icon" type="image/png" sizes="192x192" href="/app/assets/icons/adelia-mark-192.png?v=20261022-unified2">
 <link rel="shortcut icon" type="image/x-icon" href="/app/assets/icons/adelia-mark.ico?v=20261022-unified2">
 <link rel="apple-touch-icon" sizes="180x180" href="/app/assets/icons/adelia-mark-180.png?v=20261022-unified2">
-<!-- TODO: перейти на self-host шрифтов (см. web/README.md) -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&amp;family=Inter:wght@400;500;600;700&amp;display=swap&amp;subset=cyrillic">
+<link rel="preload" href="/app/fonts/playfair-display-cyrillic-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/app/fonts/inter-cyrillic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app/fonts.css?v=20261129-1">
 <link rel="stylesheet" href="/app/tokens.css?v=20261120-e2">
-<link rel="stylesheet" href="/app/landing-e.css?v=20261120-e3">
+<link rel="stylesheet" href="/app/landing-e.css?v=20261129-1">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -161,7 +163,7 @@
     <li class="e-course" data-course="oge" data-goal="OGE" data-grade-min="9" data-grade-max="9">
         <span class="e-course__grade" aria-hidden="true">9</span>
         <span class="e-course__body">
-          <span class="e-course__title">ОГЭ по физике<span class="e-visually-hidden">, 9 класс</span></span>
+          <a class="e-course__title" href="/oge-fizika/">ОГЭ по физике<span class="e-visually-hidden">, 9 класс</span></a>
           <span class="e-course__text">Все темы экзамена и экспериментальное задание</span>
         </span>
         <div class="e-course__formats">
@@ -172,7 +174,7 @@
     <li class="e-course" data-course="ege" data-goal="EGE" data-grade-min="11" data-grade-max="11">
         <span class="e-course__grade" aria-hidden="true">11</span>
         <span class="e-course__body">
-          <span class="e-course__title">ЕГЭ по физике<span class="e-visually-hidden">, 11 класс</span></span>
+          <a class="e-course__title" href="/ege-fizika/">ЕГЭ по физике<span class="e-visually-hidden">, 11 класс</span></a>
           <span class="e-course__text">Обе части и задачи с развёрнутым ответом</span>
         </span>
         <div class="e-course__formats">
@@ -205,7 +207,7 @@
     <li class="e-course" data-course="oge-chem" data-goal="OGE" data-subject="CHEMISTRY" data-grade-min="9" data-grade-max="9">
         <span class="e-course__grade" aria-hidden="true">9</span>
         <span class="e-course__body">
-          <span class="e-course__title">ОГЭ по химии<span class="e-visually-hidden">, 9 класс</span></span>
+          <a class="e-course__title" href="/oge-himiya/">ОГЭ по химии<span class="e-visually-hidden">, 9 класс</span></a>
           <span class="e-course__text">Все темы экзамена и практическая часть</span>
         </span>
         <div class="e-course__formats">
@@ -287,7 +289,10 @@
 
 <section class="e-section e-teacher" id="e-teacher" aria-labelledby="e-teacher-name">
   <figure class="e-teacher__photo">
-    <img class="e-teacher__img" src="/assets/nikolay-adelia-hero.png" width="1536" height="1024" loading="lazy" decoding="async" alt="Николай Соловьев и Аделия">
+    <picture>
+      <source type="image/webp" srcset="/assets/nikolay-adelia-hero-768.webp 768w, /assets/nikolay-adelia-hero-1536.webp 1536w" sizes="(max-width: 860px) 100vw, 460px">
+      <img class="e-teacher__img" src="/assets/nikolay-adelia-hero-1536.jpg" width="1536" height="1024" loading="lazy" decoding="async" alt="Николай Соловьев и Аделия">
+    </picture>
   </figure>
   <div class="e-teacher__copy">
     <p class="e-label">05 / Преподаватель</p>
@@ -312,7 +317,7 @@
   </div>
   <p class="e-lead e-groups__lead">Учебные группы, пробники, разборы и интенсивы. Открытый набор и ближайшие события появляются здесь автоматически.</p>
   <div class="e-rows" id="e-opportunities" aria-live="polite">
-    <p class="e-note">Проверяю открытый набор…</p>
+    <p class="e-note">Мини-группы по ОГЭ и ЕГЭ набираются в течение учебного года. Если подходящей группы сейчас нет, начните с пробного урока — подберём формат.</p>
   </div>
 </div>
 </section>
@@ -324,9 +329,12 @@
     <p class="e-label">07 / Ученики и родители</p>
   </div>
   <div class="e-reviews__list" id="e-reviews-list" aria-live="polite">
-    <p class="e-note">Загружаю отзывы…</p>
+    <div class="e-reviews__fallback">
+      <p class="e-lead">Отзывы учеников и родителей о занятиях с Николаем Владимировичем собраны на Профи.ру — их оставляют только после реальных уроков.</p>
+      <p><a class="e-arrow-link" href="https://profi.ru/profile/SolovyevNV2" target="_blank" rel="noopener">Читать отзывы на Профи.ру →</a></p>
+    </div>
   </div>
-  <p class="e-note">Подтверждённые отзывы · <a href="https://profi.ru/profile/SolovyevNV2" target="_blank" rel="noopener">профиль на Профи.ру</a></p>
+  <p class="e-note" id="e-reviews-source" hidden>Подтверждённые отзывы · <a href="https://profi.ru/profile/SolovyevNV2" target="_blank" rel="noopener">профиль на Профи.ру</a></p>
 </div>
 </section>
 
@@ -358,11 +366,15 @@
         <li><a href="https://vk.ru/club241263797" target="_blank" rel="noopener">VK</a></li>
         <li><a href="/app/">Личный кабинет</a></li>
         <li><a href="/app/legal.html">Документы и реквизиты</a></li>
+        <li><a href="/oge-fizika/">ОГЭ по физике</a></li>
+        <li><a href="/ege-fizika/">ЕГЭ по физике</a></li>
+        <li><a href="/oge-himiya/">ОГЭ по химии</a></li>
       </ul>
     </div>
   </div>
 </footer>
 
-<script src="/app/landing-e.js?v=20261122-journal2" defer></script>
+<script src="/app/metrika.js?v=20261129-1" defer></script>
+<script src="/app/landing-e.js?v=20261129-1" defer></script>
 </body>
 </html>

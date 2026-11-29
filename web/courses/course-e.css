@@ -1,0 +1,27 @@
+/* Аделия — страницы курсов (SEO). Дополняет landing-e.css. */
+.c-crumbs { max-width: var(--container); margin: 0 auto; padding: var(--space-3) var(--space-5) 0; font-size: 14px; color: var(--ink-subtle); }
+.c-crumbs a { color: var(--ink-subtle); }
+.c-hero { padding-bottom: var(--space-7); }
+.c-hero__title { font-size: clamp(44px, 6.2vw, 80px); }
+.c-points { border-top: var(--rule); counter-reset: c; }
+.c-points li {
+  counter-increment: c; display: grid; grid-template-columns: 56px 1fr; gap: var(--space-2);
+  padding: var(--space-3) 0; border-bottom: var(--rule-inner); font-size: 19px; line-height: 1.5;
+}
+.c-points li::before { content: counter(c, decimal-leading-zero); font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.c-faq__list { border-top: var(--rule); }
+.c-faq__item { border-bottom: var(--rule-inner); }
+.c-faq__item summary {
+  cursor: pointer; list-style: none; padding: var(--space-3) 40px var(--space-3) 0; position: relative;
+  font-family: var(--font-display); font-size: 24px; line-height: 1.25;
+}
+.c-faq__item summary::-webkit-details-marker { display: none; }
+.c-faq__item summary::after { content: "+"; position: absolute; right: 0; top: var(--space-3); font-family: var(--font-sans); font-size: 24px; }
+.c-faq__item[open] summary::after { content: "−"; }
+.c-faq__item p { padding: 0 0 var(--space-3); max-width: 760px; color: var(--ink-muted); }
+.c-others { margin-top: var(--space-3); }
+@media (max-width: 860px) {
+  .c-crumbs { padding: var(--space-2) var(--space-2) 0; }
+  .c-points li { grid-template-columns: 40px 1fr; font-size: 17px; }
+  .c-faq__item summary { font-size: 20px; }
+}

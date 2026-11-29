@@ -175,9 +175,16 @@
   function loadOpportunities() {
     var root = doc.getElementById('e-opportunities');
     if (!root) return;
+    /* на странице курса показываем только группы и события этого курса */
+    var pageGoal = doc.body.getAttribute('data-goal'), pageSubject = doc.body.getAttribute('data-subject');
+    function fits(x) {
+      if (!pageGoal) return true;
+      var g = String(x.study_goal || x.goal || '').toUpperCase();
+      return (!g || g === pageGoal) && subjectOf(x) === pageSubject;
+    }
     loadOpps().then(function (data) {
       var out = [];
-      (data.groups || []).forEach(function (x) {
+      (data.groups || []).filter(fits).forEach(function (x) {
         var wait = x.recruitment_status === 'WAITLIST';
         out.push(row('Группа', wait ? 'Лист ожидания' : 'Набор открыт', x.title,
           [tr(x.subject), tr(x.study_goal)].filter(Boolean).join(' · '),
@@ -185,7 +192,7 @@
           '/start/group.html?group_id=' + encodeURIComponent(x.id),
           wait ? 'Встать в лист ожидания' : 'Записаться в группу'));
       });
-      (data.events || []).forEach(function (x) {
+      (data.events || []).filter(fits).forEach(function (x) {
         out.push(row(x.event_label || 'Событие', 'Регистрация открыта', x.title,
           [tr(x.subject), gradeText(x)].filter(Boolean).join(' · '),
           [when(x.starts_at), money(x.price), seatsText(x)],
@@ -193,7 +200,7 @@
       });
       root.innerHTML = out.join('') || emptyRow('Новые группы и события появятся здесь', 'Сейчас открытого набора нет. Можно записаться на пробный урок.');
     }).catch(function () {
-      root.innerHTML = emptyRow('Группы и события скоро появятся здесь', 'А пока можно записаться на пробный урок.');
+      /* остаётся статичный текст о наборе в группы */
     });
   }
 
@@ -206,10 +213,10 @@
         return '<figure class="e-review"><blockquote><p>«' + esc(x.text) + '»</p></blockquote>' +
           '<figcaption><b>' + esc(x.author || 'Ученик') + '</b> · ' + esc(x.source || 'Профи.ру') + '</figcaption></figure>';
       }).join('');
-      root.innerHTML = html || '<p class="e-note">Скоро здесь появятся подтверждённые отзывы учеников.</p>';
-    }).catch(function () {
-      root.innerHTML = '<p class="e-note">Отзывы появятся после импорта подтверждённых отзывов с Профи.ру.</p>';
-    });
+      if (!html) return; // остаётся статичная ссылка на отзывы Профи.ру
+      root.innerHTML = html;
+      var src = doc.getElementById('e-reviews-source'); if (src) src.hidden = false;
+    }).catch(function () { /* остаётся статичная ссылка на отзывы Профи.ру */ });
   }
 
   /* ---------- Приложение: подсветить версию для этого устройства ---------- */
@@ -253,6 +260,12 @@
       if (lk && lh) lk.innerHTML = lh;
     }).catch(function () { /* остаётся статический текст */ });
   }
+
+  /* ---------- Цели Метрики: клик по записи на пробное ---------- */
+  doc.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="/start/"]');
+    if (a && window.adeliaGoal) window.adeliaGoal('cta_trial', { place: a.className || 'link' });
+  });
 
   loadTeacher();
   loadPrices();

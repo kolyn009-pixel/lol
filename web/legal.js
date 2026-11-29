@@ -7,7 +7,7 @@ fetch('/api/public/legal'+location.search,{credentials:'same-origin',cache:'no-s
  const nav=text('nav','',root);for(const [id,title] of [['details','Реквизиты'],['terms','Условия занятий'],['privacy','Конфиденциальность'],['consent','Согласие на обработку данных']]){const a=text('a',title,nav);a.href='#'+id;}
  const card=text('section','',root);card.className='card';card.id='details';text('h2','Исполнитель и контакты',card);const dl=text('dl','',card);
  for(const [title,val] of [['Самозанятый',d.name],['ИНН',d.inn],['Электронная почта',d.email],['Телефон',d.phone],['Адрес для обращений',d.address]]){text('dt',title,dl);text('dd',val,dl);}
- const prices=text('a','Актуальные направления и тарифы',card);prices.href='/#prices';
+ const prices=text('a','Актуальные направления и тарифы',card);prices.href='/#e-courses';
  for(const [id,title] of [['terms','Условия оказания услуг'],['privacy','Политика конфиденциальности'],['consent','Согласие на обработку персональных данных']]){const section=text('section','',root);section.id=id;section.className='card';text('h2',title,section);text('div',d[id],section).className='copy';}
  const a=text('a','Постоянная ссылка на эту редакцию',root);a.href='/app/legal.html?version='+encodeURIComponent(d.version);
  if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView();
