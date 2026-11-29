@@ -45,7 +45,52 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
                 from web_backend import teacher_push_queue
                 teacher_push_queue.enqueue(int(row['entity_id']),'registration','web-registration:'+str(int(user_id)))
         except Exception as exc:print('[web-api] registration push error:',type(exc).__name__,repr(exc),flush=True)
+    def _homework_files_get(self,path):
+        from web_backend import homework_files
+        auth=self._auth()
+        if not auth:return self._json(401,{'error':'unauthorized'})
+        try:
+            if path=='/api/student/homework/files':
+                if str(auth.get('role') or '')!='student':return self._json(403,{'error':'forbidden'})
+                hid=int(parse_qs(urlparse(self.path).query).get('homework_id',[''])[0])
+                return self._json(200,homework_files.student_list(hid,int(auth['id'])))
+            fid=int(path.rsplit('/',1)[-1])
+            row,data=homework_files.read(fid,auth)
+            return self._file({'content':data,'filename':row['original_name'] or 'photo','mime_type':row['mime']})
+        except (TypeError,ValueError):return self._json(400,{'error':'invalid_request'})
+        except PermissionError as exc:return self._json(404,{'error':'homework_not_found' if str(exc)=='homework_not_found' else 'file_not_found'})
+        except FileNotFoundError:return self._json(404,{'error':'file_not_found'})
+        except Exception as exc:print('[web-api] homework files GET error:',type(exc).__name__,flush=True);return self._json(500,{'error':'server_error'})
+    def _homework_files_post(self,path):
+        from web_backend import homework_files
+        if not self._same_origin_write():return self._json(403,{'error':'cross_origin_forbidden'})
+        student=self._student()
+        if not student:return self._json(401,{'error':'unauthorized'})
+        uid=int(student['id'])
+        try:
+            if path.endswith('/delete'):
+                body=self._body()
+                if body is None:return self._json(400,{'error':'invalid_json'})
+                return self._json(200,homework_files.delete(int(body.get('file_id')),uid))
+            if not self.headers.get('Content-Length'):return self._json(411,{'error':'length_required'})
+            if int(self.headers.get('Content-Length','0') or 0)>homework_files.MAX_BYTES+256*1024:
+                return self._json(413,{'error':'file_too_large','max_bytes':homework_files.MAX_BYTES})
+            form=self._multipart();item=form['file'] if form is not None and 'file' in form else None
+            if isinstance(item,list):return self._json(400,{'error':'one_file_per_request'})
+            if item is None or not getattr(item,'filename',None):raise ValueError('file_required')
+            hid=int(form.getfirst('homework_id','0'))
+            data=item.file.read(homework_files.MAX_BYTES+1)
+            return self._json(200,{'status':'ok','file':homework_files.store(hid,uid,data,item.filename)})
+        except PermissionError as exc:return self._json(404,{'error':str(exc) or 'homework_not_found'})
+        except ValueError as exc:
+            code=str(exc) or 'invalid_request'
+            status={'file_too_large':413,'unsupported_file_type':415,'too_many_files':409,'homework_completed':409,'attempt_pending_review':409,'attempt_closed':409}.get(code,400)
+            return self._json(status,{'error':code,'max_bytes':homework_files.MAX_BYTES,'max_files':homework_files.MAX_FILES_PER_ATTEMPT})
+        except TypeError:return self._json(400,{'error':'invalid_request'})
+        except Exception as exc:print('[web-api] homework files POST error:',type(exc).__name__,flush=True);return self._json(500,{'error':'server_error'})
     def do_GET(self):
+        _hp=urlparse(self.path).path
+        if _hp=='/api/student/homework/files' or _hp.startswith('/api/homework-files/'):return self._homework_files_get(_hp)
         if urlparse(self.path).path=='/api/teacher/today':
             auth=self._teacher()
             if not auth:return self._json(401,{'error':'unauthorized'})
@@ -114,6 +159,7 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
         return super().do_GET()
     def do_POST(self):
         path=urlparse(self.path).path
+        if path in {'/api/student/homework/files/upload','/api/student/homework/files/delete'}:return self._homework_files_post(path)
         if path in SELF_STUDY_POST:return self.self_study_route(path,write=True)
         if self.legal_post(path) or self.legal_parent_gate(path):return
         if path in LEARNING_POST:return self.learning_post(path)

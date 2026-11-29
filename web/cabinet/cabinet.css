@@ -335,3 +335,14 @@ body.cab { margin: 0; background: var(--paper); color: var(--ink); font-family: 
 .c-find-row small { display: block; color: var(--ink-subtle); }
 .cab-find { min-width: 44px; min-height: 44px; border: 0; background: none; cursor: pointer; color: var(--ink); padding: 0; }
 .cab-find svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.6; }
+
+/* Нет сети: показаны последние данные */
+.cab-offline { padding: 8px var(--space-2); border-bottom: var(--rule); background: var(--paper); color: var(--ink); font-size: var(--text-label-size); text-align: center; }
+
+/* Фото решения в карточке работы */
+.hw-photos { margin: var(--space-2) 0; }
+.hw-photos-row { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+.hw-photo { display: block; width: 96px; height: 96px; border: var(--rule-inner); background: var(--surface-alt); }
+.hw-photo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hw-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 480px) { .hw-photo { width: calc(33.333% - var(--space-1)); height: auto; aspect-ratio: 1; } }
