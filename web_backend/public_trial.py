@@ -4,12 +4,12 @@ from datetime import datetime, timedelta
 import hashlib,re,secrets
 import database
 from core import event_center
-MAX_NAME=80;MAX_TELEGRAM=80;MAX_PHONE=40;MAX_NOTE=600;MAX_SUBJECT=80;RETENTION_DAYS=7;CODE_TTL_DAYS=7;LINKING_TTL_MINUTES=20
+MAX_NAME=80;MAX_TELEGRAM=80;MAX_PHONE=40;MAX_NOTE=600;MAX_SUBJECT=80;RETENTION_DAYS=7;CODE_TTL_DAYS=7;LINKING_TTL_MINUTES=20;MAX_ACTIVE_LINKING=6;MAX_PHONE_DIGITS=15
 def _now():return datetime.now()
 def _iso(value):return value.isoformat(timespec='seconds')
 def ensure_schema():
  c=database.connect();c.executescript("""CREATE TABLE IF NOT EXISTS public_trial_requests (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,contact TEXT,subject TEXT,study_goal TEXT,preferred_time TEXT,note TEXT,status TEXT NOT NULL DEFAULT 'NEW',source TEXT NOT NULL DEFAULT 'WEB',created_at TEXT NOT NULL,updated_at TEXT NOT NULL,reviewed_at TEXT,reviewer_id INTEGER);CREATE INDEX IF NOT EXISTS idx_public_trial_status_created ON public_trial_requests(status,created_at DESC);""")
- cols={r['name'] for r in c.execute('PRAGMA table_info(public_trial_requests)').fetchall()};additions={'telegram':'TEXT','phone':'TEXT','grade':'TEXT','board_url':'TEXT','meeting_url':'TEXT','trial_start':'TEXT','trial_end':'TEXT','trial_finished_at':'TEXT','continuation_code_hash':'TEXT','continuation_code_expires_at':'TEXT','continuation_code_used_at':'TEXT','expires_at':'TEXT','converted_user_id':'INTEGER','purged_at':'TEXT','timezone':'TEXT','region':'TEXT','selected_slot_start':'TEXT','selected_slot_end':'TEXT'}
+ cols={r['name'] for r in c.execute('PRAGMA table_info(public_trial_requests)').fetchall()};additions={'consent_at':'TEXT','telegram':'TEXT','phone':'TEXT','grade':'TEXT','board_url':'TEXT','meeting_url':'TEXT','trial_start':'TEXT','trial_end':'TEXT','trial_finished_at':'TEXT','continuation_code_hash':'TEXT','continuation_code_expires_at':'TEXT','continuation_code_used_at':'TEXT','expires_at':'TEXT','converted_user_id':'INTEGER','purged_at':'TEXT','timezone':'TEXT','region':'TEXT','selected_slot_start':'TEXT','selected_slot_end':'TEXT'}
  for name,kind in additions.items():
   if name not in cols:c.execute(f'ALTER TABLE public_trial_requests ADD COLUMN {name} {kind}')
  c.execute('CREATE INDEX IF NOT EXISTS idx_public_trial_expires ON public_trial_requests(expires_at,status)');c.execute('CREATE INDEX IF NOT EXISTS idx_public_trial_code_hash ON public_trial_requests(continuation_code_hash)');c.execute('CREATE INDEX IF NOT EXISTS idx_public_trial_selected_slot ON public_trial_requests(selected_slot_start,status)');c.commit();c.close()
@@ -25,11 +25,15 @@ def _event_parts(row,channel=None,username=None,display_name=None):
 def _push_created_event(row,channel=None,username=None,display_name=None):
  try:event_center.push('PUBLIC_TRIAL_REQUEST',f'Пробное занятие: {row["name"]}',' · '.join(_event_parts(row,channel,username,display_name)),'ACTION','public_trial',int(row['id']),f'public_trial:{int(row["id"])}')
  except Exception:pass
-def create(name,telegram=None,phone=None,subject=None,study_goal=None,preferred_time=None,note=None,grade=None,source='WEB',contact=None,timezone=None,region=None,selected_slot_start=None,selected_slot_end=None):
+def create(name,telegram=None,phone=None,subject=None,study_goal=None,preferred_time=None,note=None,grade=None,source='WEB',contact=None,timezone=None,region=None,selected_slot_start=None,selected_slot_end=None,consent=None):
  ensure_schema();name=_clean(name,MAX_NAME);telegram=_clean(telegram,MAX_TELEGRAM) or None;phone=_clean(phone,MAX_PHONE) or None;legacy=_clean(contact,160) or None
  if not telegram and not phone and legacy:telegram=legacy
  subject=_clean(subject,MAX_SUBJECT) or None;study_goal=_clean(study_goal,MAX_SUBJECT) or None;preferred_time=_clean(preferred_time,80) or None;note=_clean(note,MAX_NOTE) or None;grade=_clean(grade,30) or None;timezone=_clean(timezone,80) or None;region=_clean(region,100) or None;selected_slot_start=_clean(selected_slot_start,40) or None;selected_slot_end=_clean(selected_slot_end,40) or None
  if len(name)<2:raise ValueError('name_required')
+ if phone:
+  digits=re.sub(r'\D','',phone)
+  if not 10<=len(digits)<=MAX_PHONE_DIGITS:raise ValueError('phone_invalid')
+ if str(source).upper()=='WEB' and consent is not True:raise ValueError('consent_required')
  has_contact=bool(telegram or phone)
  if not has_contact and not selected_slot_start:raise ValueError('telegram_or_phone_required')
  if selected_slot_start:
@@ -39,11 +43,15 @@ def create(name,telegram=None,phone=None,subject=None,study_goal=None,preferred_
  now=_now();request_status='NEW' if has_contact else 'LINKING';expires=now+(timedelta(days=RETENTION_DAYS) if has_contact else timedelta(minutes=LINKING_TTL_MINUTES));c=database.connect()
  try:
   c.execute('BEGIN IMMEDIATE')
+  if request_status=='LINKING':
+   # Защита от «занятия» всего расписания: незавершённые записи держат окно, поэтому их число ограничено.
+   pending=c.execute("SELECT COUNT(*) FROM public_trial_requests WHERE status='LINKING' AND expires_at>?",(_iso(now),)).fetchone()[0]
+   if pending>=MAX_ACTIVE_LINKING:raise ValueError('trial_busy')
   if selected_slot_start:
    from web_backend import availability_guard
    hits=availability_guard.conflicts(start,end,conn=c)
    if hits:raise ValueError('trial_slot_taken')
-  cur=c.execute("""INSERT INTO public_trial_requests(name,contact,telegram,phone,grade,subject,study_goal,preferred_time,note,status,source,created_at,updated_at,expires_at,timezone,region,selected_slot_start,selected_slot_end) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(name,legacy,telegram,phone,grade,subject,study_goal,preferred_time,note,request_status,str(source or 'WEB')[:20],_iso(now),_iso(now),_iso(expires),timezone,region,selected_slot_start,selected_slot_end));rid=cur.lastrowid;c.commit()
+  cur=c.execute("""INSERT INTO public_trial_requests(name,contact,telegram,phone,grade,subject,study_goal,preferred_time,note,status,source,created_at,updated_at,expires_at,timezone,region,selected_slot_start,selected_slot_end,consent_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(name,legacy,telegram,phone,grade,subject,study_goal,preferred_time,note,request_status,str(source or 'WEB')[:20],_iso(now),_iso(now),_iso(expires),timezone,region,selected_slot_start,selected_slot_end,_iso(now) if consent is True else None));rid=cur.lastrowid;c.commit()
  except Exception:
   c.rollback();raise
  finally:c.close()

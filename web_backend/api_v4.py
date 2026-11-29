@@ -78,10 +78,12 @@ class Handler(api_v3.Handler):
   path=urlparse(self.path).path
   if path=='/api/public/trial':
    if not self._same_origin_write():return self._json(403,{'error':'cross_origin_forbidden'})
+   # Не больше 3 заявок на пробное с одного адреса за 30 минут.
+   if not v1._allowed(v1.client_ip(self),'trial-create',3,1800):return self._json(429,{'error':'too_many_attempts'})
    body=self._body()
    if body is None:return self._json(400,{'error':'invalid_json'})
    try:
-    result=public_trial.create(body.get('name'),body.get('telegram'),body.get('phone'),body.get('subject'),body.get('study_goal'),body.get('preferred_time'),body.get('note'),body.get('grade'),source='WEB',timezone=body.get('timezone'),region=body.get('region'),selected_slot_start=body.get('selected_slot_start'),selected_slot_end=body.get('selected_slot_end'))
+    result=public_trial.create(body.get('name'),body.get('telegram'),body.get('phone'),body.get('subject'),body.get('study_goal'),body.get('preferred_time'),body.get('note'),body.get('grade'),source='WEB',timezone=body.get('timezone'),region=body.get('region'),selected_slot_start=body.get('selected_slot_start'),selected_slot_end=body.get('selected_slot_end'),consent=body.get('consent') is True)
     result['manage_token']=public_trial_access.issue(result['request_id'])
     return self._json(200,result)
    except (TypeError,ValueError) as exc:return self._json(409,{'error':str(exc) or 'invalid_request'})

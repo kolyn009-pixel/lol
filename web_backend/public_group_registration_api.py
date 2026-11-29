@@ -28,7 +28,7 @@ class PublicGroupRegistrationMixin:
             teacher = self._teacher()
             if not teacher:
                 return self._json(401, {'error': 'unauthorized'})
-        elif not v1._allowed(self.client_address[0]):
+        elif not v1._allowed(v1.client_ip(self)):
             return self._json(429, {'error': 'too_many_attempts'})
         body = self._body()
         if not isinstance(body, dict):

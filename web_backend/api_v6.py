@@ -107,7 +107,9 @@ class Handler(api_v5.Handler):
    except Exception as exc:print('[web-api] trial approval error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'server_error'})
   if path in {'/api/public/trial/channel/start','/api/public/trial/channel/status'}:
    if not self._same_origin_write():return self._json(403,{'error':'cross_origin_forbidden'})
-   if not v1._allowed(self.client_address[0]):return self._json(429,{'error':'too_many_attempts'})
+   # Страница записи опрашивает статус каждые 2 с — отдельное ведро, чтобы не мешать входу по коду.
+   bucket,limit=(('trial-status',45) if path.endswith('/status') else ('trial-channel',10))
+   if not v1._allowed(v1.client_ip(self),bucket,limit):return self._json(429,{'error':'too_many_attempts'})
    body=self._body()
    if body is None:return self._json(400,{'error':'invalid_json'})
    try:
@@ -119,7 +121,7 @@ class Handler(api_v5.Handler):
    except Exception as exc:print('[web-api] public trial channel error:',type(exc).__name__,flush=True);return self._json(500,{'error':'server_error'})
   if path=='/api/auth/student/code/verify':
    if not self._same_origin_write():return self._json(403,{'error':'cross_origin_forbidden'})
-   if not v1._allowed(self.client_address[0]):return self._json(429,{'error':'too_many_attempts'})
+   if not v1._allowed(v1.client_ip(self)):return self._json(429,{'error':'too_many_attempts'})
    body=self._body()
    if body is None:return self._json(400,{'error':'invalid_json'})
    result=peek_student_login_code(body.get('code'))
@@ -127,7 +129,7 @@ class Handler(api_v5.Handler):
    student=result.get('student') or {};return self._json(200,{'ok':True,'student':{'id':student.get('id'),'name':student.get('name'),'grade':student.get('grade')}})
   if path.startswith('/api/onboarding/'):
    if not self._same_origin_write():return self._json(403,{'error':'cross_origin_forbidden'})
-   if not v1._allowed(self.client_address[0]):return self._json(429,{'error':'too_many_attempts'})
+   if not v1._allowed(v1.client_ip(self)):return self._json(429,{'error':'too_many_attempts'})
    body=self._body()
    if body is None:return self._json(400,{'error':'invalid_json'})
    try:

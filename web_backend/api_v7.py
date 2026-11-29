@@ -133,7 +133,7 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
             except Exception as exc:print('[web-api] monthly allowance error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'server_error'})
         if path=="/api/onboarding/complete":
             if not self._same_origin_write():return self._json(403,{"error":"cross_origin_forbidden"})
-            if not v1._allowed(self.client_address[0]):return self._json(429,{"error":"too_many_attempts"})
+            if not v1._allowed(v1.client_ip(self)):return self._json(429,{"error":"too_many_attempts"})
             body=self._body()
             if body is None:return self._json(400,{"error":"invalid_json"})
             try:

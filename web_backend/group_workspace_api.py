@@ -37,7 +37,7 @@ class GroupWorkspaceMixin:
             return self._json(401,{'error':'unauthorized'})
         if path.startswith('/api/group-onboarding/'):
             from web_backend import api as v1
-            if not v1._allowed(self.client_address[0]): return self._json(429,{'error':'too_many_attempts'})
+            if not v1._allowed(v1.client_ip(self)): return self._json(429,{'error':'too_many_attempts'})
         body = self._body()
         if body is None: return self._json(400,{'error':'invalid_json'})
         try:
