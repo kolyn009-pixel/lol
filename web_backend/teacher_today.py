@@ -43,6 +43,43 @@ def _lessons(dash, today, tomorrow):
     return out
 
 
+HW_OPEN = ('ASSIGNED', 'SUBMITTED', 'UNDER_REVIEW', 'REVISION')
+
+
+def _context(lessons):
+    """What the teacher wants to see before an individual lesson: last comment, last homework, unpaid sum."""
+    ind = [x for x in lessons if x['kind'] == 'lesson' and x.get('user_id')]
+    if not ind:
+        return
+    conn = database.connect()
+    try:
+        for x in ind:
+            uid, start = int(x['user_id']), str(x['start_at'])
+            ctx = {'last_comment': None, 'last_lesson_at': None, 'homework': None, 'debt': 0}
+            try:
+                r = conn.execute("SELECT tutor_comment,start_time FROM lessons WHERE user_id=? AND start_time<? AND id<>? "
+                                 "AND lesson_status NOT IN ('CANCELLED','LATE_CANCELLED','REJECTED','SICKNESS') ORDER BY start_time DESC LIMIT 1",
+                                 (uid, start, int(x['id']))).fetchone()
+                if r:
+                    ctx['last_lesson_at'] = r['start_time']
+                    ctx['last_comment'] = _short(r['tutor_comment'], 140) or None
+            except Exception:
+                pass
+            try:
+                h = conn.execute("SELECT id,title,status,deadline FROM homework WHERE user_id=? AND COALESCE(status,'')<>'CANCELLED' ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
+                if h:
+                    ctx['homework'] = {'id': int(h['id']), 'title': _short(h['title'] or 'Домашнее задание', 60), 'status': h['status'], 'deadline': h['deadline']}
+            except Exception:
+                pass
+            try:
+                ctx['debt'] = int(conn.execute("SELECT COALESCE(SUM(total_amount),0) FROM payments WHERE user_id=? AND status IN ('WAITING','PENDING')", (uid,)).fetchone()[0] or 0)
+            except Exception:
+                pass
+            x['context'] = ctx
+    finally:
+        conn.close()
+
+
 def _week(now):
     start = now.date()
     end = start + timedelta(days=7)
@@ -85,6 +122,7 @@ def build():
     tomorrow = (now.date() + timedelta(days=1)).isoformat()
     dash = teacher_portal.dashboard()
     lessons = _lessons(dash, today, tomorrow)
+    _context(lessons)
 
     pend = dash.get('pending_reviews') or []
     hw_total = int(dash['stats'].get('submissions') or len(pend))

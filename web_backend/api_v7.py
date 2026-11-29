@@ -54,12 +54,16 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
                 return self._json(200,teacher_today.today(int(auth.get('id') or 0)))
             except Exception as exc:
                 print('[web-api] teacher today error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'internal_error'})
-        if urlparse(self.path).path in {'/api/teacher/group/unpaid','/api/teacher/finance/balances','/api/teacher/finance/pay-hint'}:
+        if urlparse(self.path).path in {'/api/teacher/group/unpaid','/api/teacher/finance/balances','/api/teacher/finance/pay-hint','/api/teacher/group-lessons/range'}:
             auth=self._teacher()
             if not auth:return self._json(401,{'error':'unauthorized'})
             try:
                 from web_backend import teacher_cabinet_extras as extras
                 if urlparse(self.path).path.endswith('/balances'):return self._json(200,extras.balances())
+                if urlparse(self.path).path.endswith('/group-lessons/range'):
+                    rq=parse_qs(urlparse(self.path).query)
+                    try:return self._json(200,extras.group_lessons_range(rq.get('start',[''])[0],rq.get('end',[''])[0]))
+                    except (TypeError,ValueError):return self._json(400,{'error':'invalid_range'})
                 if urlparse(self.path).path.endswith('/pay-hint'):
                     try:uid=int(parse_qs(urlparse(self.path).query).get('user_id',[''])[0])
                     except (TypeError,ValueError):return self._json(400,{'error':'invalid_user_id'})

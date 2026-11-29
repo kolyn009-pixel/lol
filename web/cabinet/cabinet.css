@@ -271,3 +271,67 @@ body.cab { margin: 0; background: var(--paper); color: var(--ink); font-family: 
 
 /* Уведомление об оплате не прячется под нижним меню телефона */
 .cab .lp-toast { bottom: 80px; }
+
+/* Телефон: открытый диалог занимает весь экран, поле ввода и «Отправить» всегда видны */
+@media (max-width: 959px) {
+  body.cab:has(.msg-shell.has-active) .cab-tabs { display: none; }
+  body.cab:has(.msg-shell.has-active) .msg-main > .cab-title { display: none; }
+  .cab-main.msg-main:has(.msg-shell.has-active) { padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .msg-shell.has-active { border-top: 0; margin-top: 0; }
+  .msg-shell.has-active .msg-thread { height: calc(100dvh - 78px - env(safe-area-inset-bottom)); }
+  .msg-shell.has-active .msg-hist { flex: 1 1 auto; height: auto; min-height: 0; }
+  .msg-shell.has-active .msg-ta { min-height: 44px; resize: none; }
+  .msg-shell.has-active .msg-form { padding-bottom: var(--space-1); background: var(--paper); }
+}
+
+/* «Сегодня»: ближайший урок и контекст */
+.c-when { margin: var(--space-1) 0 0; font-size: var(--text-label-size); font-weight: var(--text-label-weight); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.c-ctx { margin-top: var(--space-1); padding-left: var(--space-1); border-left: 2px solid var(--rule-soft); color: var(--ink-muted); font-size: var(--text-label-size); }
+.c-ctx p { margin: 2px 0; }
+.c-ctx a { color: var(--ink); }
+.c-ctx-due { color: var(--warning); }
+.c-past > summary { cursor: pointer; list-style: none; min-height: 44px; display: flex; align-items: center; }
+.c-past > summary::-webkit-details-marker { display: none; }
+.c-past > summary::after { content: " ↓"; margin-left: 6px; }
+.c-past[open] > summary::after { content: " ↑"; }
+.c-past .c-lesson { opacity: .75; }
+
+/* Расписание на телефоне: прошедшие дни свёрнуты, пустые дни компактные */
+.sch-past > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--ink-subtle); font-size: var(--text-label-size); border-top: var(--rule-inner); }
+@media (max-width: 1199px) {
+  .sch-day.empty { display: flex; align-items: baseline; gap: var(--space-2); padding-top: var(--space-1); padding-bottom: var(--space-1); }
+  .sch-day.empty .sch-none { margin: 0; }
+}
+
+/* Свободные окна при создании и переносе урока */
+.sch-slots { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-1) 0; }
+.sch-slots-l { width: 100%; font-size: var(--text-label-size); color: var(--ink-subtle); }
+.sch-slot { min-height: 36px; padding: 4px 10px; font: inherit; border: 1px solid var(--rule-soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); cursor: pointer; }
+.sch-slot[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.sch-add { min-width: 36px; min-height: 36px; margin-left: auto; padding: 0 8px; font: inherit; border: 1px solid var(--rule-soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); cursor: pointer; }
+.sch-add:hover, .sch-slot:hover { border-color: var(--ink); }
+
+/* Карточка ученика: цифры и задания — ссылки */
+.stu-link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-soft); }
+.stu-link:hover { text-decoration-color: var(--ink); }
+
+/* Переписка: шаблоны, превью фото, «показать раньше», переход в карточку */
+.msg-head .msg-card { margin-left: auto; }
+.msg-photo { display: block; margin: 4px 0; text-decoration: none; }
+.msg-photo img { display: block; max-width: min(260px, 100%); max-height: 260px; object-fit: contain; border: 1px solid var(--rule-soft); background: var(--paper); }
+.msg-more { display: block; margin: var(--space-1) auto; text-align: center; color: var(--ink-subtle); font-size: var(--text-label-size); }
+.msg-tpl { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.msg-tpl::-webkit-scrollbar { display: none; }
+.msg-tpl-b { flex: 0 0 auto; min-height: 32px; padding: 2px 10px; font: inherit; font-size: var(--text-label-size); border: 1px solid var(--rule-soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.msg-tpl-b:hover { border-color: var(--ink); }
+.hw-filter { margin-top: var(--space-2); margin-bottom: 0; }
+
+/* Быстрый поиск ученика */
+.c-find input { width: 100%; box-sizing: border-box; min-height: 44px; font: inherit; padding: 0 var(--space-1); border: 1px solid var(--ink); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); }
+.c-find-list { margin-top: var(--space-1); max-height: 50vh; overflow-y: auto; }
+.c-find-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); padding: 8px 0; border-bottom: var(--rule-inner); }
+.c-find-row > span { min-width: 0; }
+.c-find-name { color: var(--ink); font-weight: var(--text-ui-weight); }
+.c-find-row small { display: block; color: var(--ink-subtle); }
+.cab-find { min-width: 44px; min-height: 44px; border: 0; background: none; cursor: pointer; color: var(--ink); padding: 0; }
+.cab-find svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.6; }
