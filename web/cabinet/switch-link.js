@@ -26,10 +26,6 @@
     try { return localStorage.getItem('adelia:cabinet') === 'old'; }
     catch (_) { return false; }
   }
-  function chosenJournal() {
-    try { return localStorage.getItem('adelia:cabinet') === 'new'; }
-    catch (_) { return false; }
-  }
   function desktopApp() { return !!(window.adeliaDesktop && window.adeliaDesktop.desktop); }
   /* Установленное приложение может открыть только страницы своей области (/teacher/ или /app/).
      Перед переходом убеждаемся, что сервер действительно отдаёт там «Журнал». */
@@ -45,8 +41,12 @@
     if (hash && !(role === 'teacher' && HASH_PAGE[hash])) return null;
     var url = hash ? next.replace(/[^/]+$/, HASH_PAGE[hash]) : next;
     if (!standalone()) return Promise.resolve(url);
-    if (desktopApp() && !chosenJournal()) return null;
-    if (role !== 'teacher' || (!teacherApp && !desktopApp())) return null;
+    /* Программа для компьютера и установленные приложения тоже открывают «Журнал» по умолчанию
+       (кто выбрал старый кабинет, сюда не попадает — см. prefersClassic).
+       Приложение ученика живёт в /app/ и «Журнал» (/app/cabinet/) в его области.
+       Приложение родителя живёт в /app/parent/: /app/cabinet/ вне его области, поэтому пока остаётся старый кабинет. */
+    if (role === 'parent' && !desktopApp()) return null;
+    if (role === 'teacher' && !teacherApp && !desktopApp()) return null;
     return reachable(url.replace(/\?.*$/, '')).then(function (ok) { return ok ? url : null; });
   }
 
