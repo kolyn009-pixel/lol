@@ -42,7 +42,8 @@ class RecruitmentTests(unittest.TestCase):
         c.commit(); c.close()
         # Only the unrelated application bootstrap is replaced; routes/domain are real.
         api = types.ModuleType('web_backend.api')
-        api._allowed = lambda ip: True
+        api._allowed = lambda ip, *args, **kwargs: True
+        api.client_ip = lambda handler: handler.client_address[0]
         sys.modules['web_backend.api'] = api
         mixin = importlib.import_module('web_backend.public_group_registration_api').PublicGroupRegistrationMixin
         class Base(BaseHTTPRequestHandler):
