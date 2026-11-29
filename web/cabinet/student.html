@@ -19,13 +19,15 @@
   var HOMEWORK = '/app/cabinet/student.html?section=homework';
   var LESSONS = '/app/cabinet/student.html?section=lessons';
   var SECTION = new URLSearchParams(location.search).get('section');
-  var isHomework = SECTION === 'homework', isLessons = SECTION === 'lessons';
+  var PAYMENTS = '/app/cabinet/student.html?section=pay';
+  var MESSAGES = '/app/cabinet/student.html?section=messages';
+  var isHomework = SECTION === 'homework', isLessons = SECTION === 'lessons', isPay = SECTION === 'pay', isMessages = SECTION === 'messages';
   var MENU = [
     { key: 'home', label: 'Главная', href: '/app/cabinet/student.html', phone: true },
     { key: 'lessons', label: 'Занятия', href: LESSONS, phone: true },
     { key: 'homework', label: 'Домашние задания', short: 'ДЗ', href: HOMEWORK, phone: true },
-    { key: 'messages', label: 'Сообщения', href: tab('messages'), phone: true },
-    { key: 'pay', label: 'Оплата', href: tab('payments') },
+    { key: 'messages', label: 'Сообщения', href: MESSAGES, phone: true },
+    { key: 'pay', label: 'Оплата', href: PAYMENTS },
     { key: 'formulas', label: 'Формулы', href: C.legacy('student', 'formulas') }
   ];
   var MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -39,6 +41,11 @@
   function ok(p) { return p.then(function (v) { return { v: v }; }, function (e) { if (e.status === 401) throw e; return { e: e }; }); }
   function plural(n, a, b, c) { n = Math.abs(n) % 100; var k = n % 10; return n > 10 && n < 20 ? c : k > 1 && k < 5 ? b : k === 1 ? a : c; }
   function rub(n) { return new Intl.NumberFormat('ru-RU').format(n); }
+  function due(f) {
+    var w = f && f.waiting_payment;
+    if (w && typeof w === 'object') return String(w.status || '').toUpperCase() === 'RECEIPT_SENT' ? 0 : num(w.total_amount);
+    return num(w);
+  }
   function stat(h) { if (h == null) return ''; if (typeof h === 'object') return h.label || h.text || h.title || ''; return String(h); }
 
   function lessonSection(d) {
@@ -182,17 +189,172 @@
     return refresh();
   }
 
-  function finSection(f) {
-    var s = C.section('03', 'Баланс и оплата'), b = (f && f.balance) || {}, tot = num(b.total);
+  var PSTATE = {
+    PAID: ['Оплачено', 'ok'], WAITING: ['Ждёт оплаты', 'due'], PENDING: ['Ждёт оплаты', 'due'],
+    RECEIPT_SENT: ['Чек на проверке', ''], REJECTED: ['Чек не принят', 'due'], CANCELLED: ['Отменено', ''], EXPIRED: ['Истёк срок', '']
+  };
+  function payTitle(p) {
+    var n = num(p.lessons_count), what = n ? n + ' ' + plural(n, 'занятие', 'занятия', 'занятий') : 'Оплата';
+    if (p.lesson_id) what = 'Оплата занятия';
+    return [what, C.subjectLabel(p.subject), C.subjectLabel(p.study_goal)].filter(Boolean).join(' · ');
+  }
+  function payRow(p, action) {
+    var row = C.el('div', 'c-row'), info = C.el('div', 'c-row-t');
+    info.appendChild(C.el('b', '', rub(num(p.total_amount)) + ' ₽'));
+    var meta = C.el('div', 'c-lesson-meta');
+    meta.appendChild(C.el('span', '', payTitle(p)));
+    var dt = when(p.confirmed_at || p.created_at); if (dt) meta.appendChild(C.el('span', '', dt));
+    var st = PSTATE[String(p.status || '').toUpperCase()]; if (st) meta.appendChild(C.el('span', 'c-pay ' + st[1], st[0]));
+    if (num(p.discount_percent) > 0) meta.appendChild(C.el('span', '', 'скидка ' + num(p.discount_percent) + '%'));
+    info.appendChild(meta); row.appendChild(info);
+    if (action) { var act = C.el('div', 'c-actions'); act.appendChild(action); row.appendChild(act); }
+    return row;
+  }
+
+  function payScreen(main) {
+    main.appendChild(C.el('h1', 'cab-title', 'Оплата'));
+    var list = C.el('div');
+    list.setAttribute('aria-live', 'polite'); main.appendChild(list);
+    function refresh() {
+      list.replaceChildren(C.el('div', 'c-skel'), C.el('div', 'c-skel'));
+      return Promise.all([ok(C.api('/student/finance/overview')), ok(C.api('/student/finance/history?limit=30'))]).then(function (r) {
+        var f = r[0].v, hist = (r[1].v && r[1].v.items) || (f && f.recent_payments) || [];
+        if (!f && r[1].e) { list.replaceChildren(C.error(r[0].e.message || 'Не получилось загрузить оплату.', refresh)); return; }
+        var frag = document.createDocumentFragment();
+        frag.appendChild(f ? finSection(f, '01') : C.error('Не получилось загрузить баланс.', refresh));
+        var w = f && f.waiting_payment;
+        if (w) {
+          var ws = C.section('02', 'Ждёт оплаты'), sent = String(w.status || '').toUpperCase() === 'RECEIPT_SENT';
+          ws.appendChild(payRow(w, sent ? null : C.button('Оплатить', 'primary', tab('payments'))));
+          if (sent) ws.appendChild(C.el('p', 'c-row-s', 'Чек у преподавателя. Минуты зачислятся после проверки.'));
+          else if (f.payment_method) ws.appendChild(C.el('p', 'c-row-s', String(f.payment_method)));
+          frag.appendChild(ws);
+        }
+        var tariffs = (f && f.tariffs) || [];
+        if (tariffs.length) {
+          var ts = C.section(w ? '03' : '02', 'Тарифы');
+          tariffs.forEach(function (t) {
+            var row = C.el('div', 'c-row'), info = C.el('div', 'c-row-t');
+            info.appendChild(C.el('b', '', [C.subjectLabel(t.subject), C.subjectLabel(t.study_goal)].filter(Boolean).join(' · ') || 'Занятия'));
+            info.appendChild(C.el('div', 'c-row-s', rub(num(t.nominal)) + ' ₽ за ' + num(t.duration) + ' мин'));
+            row.appendChild(info); ts.appendChild(row);
+          });
+          var disc = (f.discounts || []).filter(function (d) { return num(d.percent) > 0; });
+          if (disc.length) ts.appendChild(C.el('p', 'c-row-s', 'Скидки за пакет: ' + disc.map(function (d) { return 'от ' + num(d.min) + ' занятий — ' + num(d.percent) + '%'; }).join(', ') + '.'));
+          if (!w) ts.appendChild(C.button('Купить занятия', 'secondary', tab('payments')));
+          frag.appendChild(ts);
+        }
+        var hs = C.section(String(frag.querySelectorAll('.c-section').length + 1).padStart(2, '0'), 'История');
+        if (r[1].e && !hist.length) hs.appendChild(C.error('Не получилось загрузить историю.', refresh));
+        hist.filter(function (p) { return !w || p.id !== w.id; }).forEach(function (p) { hs.appendChild(payRow(p)); });
+        if (!hs.querySelector('.c-row') && !hs.querySelector('.c-error')) hs.appendChild(C.empty('Оплат пока не было.'));
+        frag.appendChild(hs);
+        list.replaceChildren(frag);
+      }, function (e) { if (e.status === 401) location.replace(C.classic(A)); });
+    }
+    return refresh();
+  }
+
+  var SEND_ERR = { text_required: 'Напиши сообщение или прикрепи файл.', text_too_long: 'Сообщение длиннее 4000 символов. Раздели его на части.' };
+  function msgTime(v) {
+    var d = new Date(v); if (!v || isNaN(d)) return '';
+    var today = new Date().toDateString() === d.toDateString();
+    return (today ? '' : d.getDate() + ' ' + MON[d.getMonth()] + ', ') + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function msgAttachments(m) {
+    var at = m.attachment;
+    var list = Array.isArray(at) ? at : at && Array.isArray(at.items) ? at.items : at ? [at] : [];
+    if (!list.length && m.attachment_ref) list = [{ url: /^\/api\//.test(m.attachment_ref) ? m.attachment_ref : '', name: m.attachment_name, kind: m.attachment_type }];
+    return list.filter(function (a) { return a && /^(\/api\/|https:\/\/)/.test(String(a.url || '')); });
+  }
+  function bubble(m) {
+    var mine = m.direction === 'IN', b = C.el('div', 'msg-b ' + (mine ? 'out' : 'in'));
+    if (m.text) b.appendChild(C.el('div', 'msg-text', m.text));
+    msgAttachments(m).forEach(function (a) {
+      var l = C.el('a', 'msg-att', (String(a.kind || '').toLowerCase() === 'photo' ? 'Фото: ' : 'Файл: ') + (a.name || 'открыть'));
+      l.href = a.url; l.target = '_blank'; l.rel = 'noopener'; b.appendChild(l);
+    });
+    var meta = [mine ? 'Ты' : 'Преподаватель', msgTime(m.created_at)];
+    if (mine) meta.push(m.status === 'READ' ? 'прочитано' : m.status === 'FAILED' ? 'не доставлено' : 'отправлено');
+    b.appendChild(C.el('span', 'msg-b-t', meta.filter(Boolean).join(' · ')));
+    return b;
+  }
+
+  function messagesScreen(main) {
+    main.appendChild(C.el('h1', 'cab-title', 'Сообщения'));
+    main.appendChild(C.el('p', 'cab-sub', 'Переписка с преподавателем. Она сохраняется в Аделии.'));
+    var hist = C.el('div', 'msg-hist'); hist.setAttribute('role', 'log'); hist.setAttribute('aria-label', 'История сообщений');
+    var form = C.el('form', 'msg-form'), ta = C.el('textarea', 'msg-ta');
+    ta.rows = 3; ta.maxLength = 4000; ta.placeholder = 'Спроси о занятии, домашке или расписании'; ta.setAttribute('aria-label', 'Сообщение');
+    var row = C.el('div', 'msg-form-row'), pick = C.el('label', 'c-btn msg-pick', 'Файл'), file = document.createElement('input');
+    file.type = 'file'; file.accept = 'image/*,application/pdf'; file.hidden = true; pick.appendChild(file);
+    var fname = C.el('span', 'msg-fname'), send = C.el('button', 'c-btn primary', 'Отправить'); send.type = 'submit';
+    var state = C.el('p', 'msg-state'); state.setAttribute('aria-live', 'polite');
+    row.append(pick, fname, send); form.append(ta, row, state);
+    main.append(hist, form);
+    var last = '', busy = false, polling = false;
+    file.addEventListener('change', function () { fname.textContent = file.files[0] ? file.files[0].name : ''; });
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) form.requestSubmit(); });
+
+    function refresh(force) {
+      if (polling || (document.hidden && !force)) return Promise.resolve(); polling = true;
+      return C.api('/student/messages?limit=200').then(function (d) {
+        var items = (d && d.items) || [], sig = items.map(function (m) { return m.id + ':' + m.status; }).join(',');
+        if (sig !== last || force) {
+          var stick = hist.scrollHeight - hist.scrollTop - hist.clientHeight < 90;
+          if (items.length) hist.replaceChildren.apply(hist, items.map(bubble));
+          else hist.replaceChildren(C.empty('Сообщений пока нет. Напиши — преподаватель ответит здесь.'));
+          last = sig; if (stick || force) hist.scrollTop = hist.scrollHeight;
+        }
+        if (state.dataset.net) { state.textContent = ''; delete state.dataset.net; }
+        C.setBell(0);
+      }, function (e) {
+        if (e.status === 401) { location.replace(C.classic(A)); return; }
+        if (!last) hist.replaceChildren(C.error(e.message, function () { refresh(true); }));
+        else if (!busy) { state.textContent = 'Нет связи. Сообщение можно отправить, когда сеть появится.'; state.dataset.net = '1'; }
+      }).then(function () { polling = false; });
+    }
+
+    function upload(f) {
+      var fd = new FormData(); fd.append('file', f);
+      return fetch('/api/student/message-media/upload', { method: 'POST', credentials: 'same-origin', body: fd }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error('Не получилось загрузить файл.'); return j.attachment; });
+      });
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault(); if (busy) return;
+      var text = ta.value.trim(), f = file.files[0];
+      if (!text && !f) { state.textContent = SEND_ERR.text_required; return; }
+      busy = true; send.disabled = true; state.textContent = f ? 'Загружаю файл…' : 'Отправляю…';
+      Promise.resolve(f ? upload(f) : null).then(function (att) {
+        return C.api('/student/message', { method: 'POST', body: { text: text, attachment: att } });
+      }).then(function () {
+        ta.value = ''; file.value = ''; fname.textContent = ''; state.textContent = 'Отправлено';
+        return refresh(true);
+      }, function (err) {
+        if (err.status === 401) { location.replace(C.classic(A)); return; }
+        state.textContent = 'Не получилось отправить. ' + (SEND_ERR[err.message] || 'Текст сохранён, попробуй ещё раз.');
+      }).then(function () { busy = false; send.disabled = false; });
+    });
+
+    var timer = setInterval(function () { refresh(false); }, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(false); });
+    window.addEventListener('pagehide', function () { clearInterval(timer); });
+    return refresh(true);
+  }
+
+  function finSection(f, n) {
+    var s = C.section(n || '03', n ? 'Баланс' : 'Баланс и оплата'), b = (f && f.balance) || {}, tot = num(b.total);
     var big = C.el('div', 'c-big', tot + ' мин'); s.appendChild(big);
     var lessons = Math.floor(tot / 60);
     var sub = '≈ ' + lessons + ' ' + plural(lessons, 'занятие', 'занятия', 'занятий') + ' по 60 минут';
     if (num(b.bonus) > 0) sub += ' · бонусных ' + num(b.bonus) + ' мин';
     s.appendChild(C.el('p', 'c-row-s', sub));
-    var w = num(f && f.waiting_payment);
-    if (w > 0) {
-      var r = C.el('div', 'c-row'); r.appendChild(C.el('span', 'c-pay due', 'Ждёт оплата: ' + rub(w) + ' ₽'));
-      r.appendChild(C.button('Оплатить', 'primary', tab('payments'))); s.appendChild(r);
+    var w = due(f);
+    if (w > 0 && !n) {
+      var r = C.el('div', 'c-row'); r.appendChild(C.el('span', 'c-pay due', 'Ждёт оплаты: ' + rub(w) + ' ₽'));
+      r.appendChild(C.button('Оплатить', 'primary', PAYMENTS)); s.appendChild(r);
     }
     return s;
   }
@@ -226,9 +388,9 @@
   }
 
   function paint(dash, hw, fin, prog) {
-    var items = (hw && hw.items || []).filter(function (h) { return h.status_ui?.active !== false; }), w = num(fin && fin.waiting_payment);
-    var line = items.length ? 'Есть задания: ' + items.length : w > 0 ? 'Ждёт оплата' : 'Всё под контролем';
-    if (items.length && w > 0) line += ' · Ждёт оплата';
+    var items = (hw && hw.items || []).filter(function (h) { return h.status_ui?.active !== false; }), w = due(fin);
+    var line = items.length ? 'Есть задания: ' + items.length : w > 0 ? 'Ждёт оплаты' : 'Всё под контролем';
+    if (items.length && w > 0) line += ' · Ждёт оплаты';
     var frag = document.createDocumentFragment();
     frag.append(C.el('h1', 'c-hello', name ? 'Привет, ' + name + '!' : 'Главная'), C.el('p', 'cab-sub', line));
     frag.appendChild(dash ? lessonSection(dash) : C.error('Не получилось загрузить ближайший урок.', load));
@@ -249,11 +411,19 @@
   }
 
   C.boot({
-    role: 'student', menu: MENU, active: isHomework ? 'homework' : isLessons ? 'lessons' : 'home', notifications: tab('messages'),
+    role: 'student', menu: MENU, active: isHomework ? 'homework' : isLessons ? 'lessons' : isPay ? 'pay' : isMessages ? 'messages' : 'home', notifications: MESSAGES,
     render: function (main, s) {
       if (isHomework) {
         document.title = 'Домашние задания — Аделия';
         return homeworkScreen(main);
+      }
+      if (isMessages) {
+        document.title = 'Сообщения — Аделия';
+        return messagesScreen(main);
+      }
+      if (isPay) {
+        document.title = 'Оплата — Аделия';
+        return payScreen(main);
       }
       if (isLessons) {
         document.title = 'Занятия — Аделия';
