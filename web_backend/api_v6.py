@@ -3,7 +3,7 @@ from __future__ import annotations
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlparse,parse_qs
 from web_backend import api as v1
-from web_backend import api_v5,otp_secret,open_event_admin,event_campaign,student_social_profile,group_portal,public_trial_access,public_trial_slots,public_trial_channel,student_onboarding,teacher_request_center,onboarding_schedule_options,payment_hub,teacher_schedule_settings,server_health,student_regular_booking,trial_approval_atomic,teacher_lesson_actions,teacher_lesson_payment
+from web_backend import api_v5,otp_secret,open_event_admin,event_campaign,student_social_profile,group_portal,public_trial,public_trial_access,public_trial_slots,public_trial_channel,student_onboarding,teacher_request_center,onboarding_schedule_options,payment_hub,teacher_schedule_settings,server_health,student_regular_booking,trial_approval_atomic,teacher_lesson_actions,teacher_lesson_payment
 from web_backend.stage12_indexes import ensure_indexes
 from web_backend.student_auth import peek_student_login_code
 class Handler(api_v5.Handler):
@@ -105,6 +105,16 @@ class Handler(api_v5.Handler):
    try:return self._json(200,trial_approval_atomic.approve(int(body.get('request_id')),int(teacher['admin_telegram_id']),body.get('trial_start'),body.get('trial_end'),body.get('meeting_url'),body.get('board_url')))
    except (TypeError,ValueError) as exc:return self._json(409,{'error':str(exc) or 'invalid_request'})
    except Exception as exc:print('[web-api] trial approval error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'server_error'})
+  if path=='/api/public/trial/phone':
+   if not self._same_origin_write():return self._json(403,{'error':'cross_origin_forbidden'})
+   if not v1._allowed(v1.client_ip(self),'trial-channel',10):return self._json(429,{'error':'too_many_attempts'})
+   body=self._body()
+   if body is None:return self._json(400,{'error':'invalid_json'})
+   try:
+    public_trial_access.require(body.get('request_id'),body.get('manage_token'))
+    return self._json(200,public_trial.attach_phone(body.get('request_id'),body.get('phone')))
+   except PermissionError:return self._json(403,{'error':'invalid_manage_token'})
+   except (TypeError,ValueError) as exc:return self._json(409,{'error':str(exc) or 'invalid_request'})
   if path in {'/api/public/trial/channel/start','/api/public/trial/channel/status'}:
    if not self._same_origin_write():return self._json(403,{'error':'cross_origin_forbidden'})
    # Страница записи опрашивает статус каждые 2 с — отдельное ведро, чтобы не мешать входу по коду.

@@ -47,3 +47,14 @@ class P(H):
     def _client_ip(self): return '5.5.5.5'
 assert v1.client_ip(H()) == '9.9.9.9' and v1.client_ip(P()) == '5.5.5.5'
 print('public trial protection selftest: OK')
+
+# Phone fallback after a LINKING request was created.
+linking_id = [r for r in [public_trial.get(i) for i in range(1, 20)] if r and r['status'] == 'LINKING'][0]['id']
+try:
+    public_trial.attach_phone(linking_id, '12'); raise AssertionError('short phone accepted')
+except ValueError as e:
+    assert str(e) == 'phone_invalid'
+res = public_trial.attach_phone(linking_id, '+7 (900) 111-22-33')
+assert res['request_status'] == 'NEW' and public_trial.get(linking_id)['phone'] == '+7 (900) 111-22-33'
+assert public_trial.attach_phone(linking_id, '+7 900 111-22-33')['request_status'] == 'NEW'  # повтор не ломается
+print('phone fallback: OK')

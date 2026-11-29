@@ -64,6 +64,19 @@ def activate_linked_request(request_id,channel=None,username=None,display_name=N
  if cur.rowcount==1:_push_created_event(row,channel,username,display_name)
  elif row.get('status') not in {'NEW','CONTACTED','ACCEPTED','TRIAL_COMPLETED','CONVERTED'}:raise ValueError('request_not_actionable')
  return {'status':'ok','request_id':rid,'request_status':row.get('status'),'expires_at':row.get('expires_at')}
+def attach_phone(request_id,phone):
+ """Запасной путь: человек начал подключать мессенджер, но оставил телефон. LINKING → NEW, преподаватель получает заявку."""
+ ensure_schema();rid=int(request_id);phone=_clean(phone,MAX_PHONE);digits=re.sub(r'\D','',phone)
+ if not 10<=len(digits)<=MAX_PHONE_DIGITS:raise ValueError('phone_invalid')
+ now=_now();expires=now+timedelta(days=RETENTION_DAYS);c=database.connect()
+ try:
+  cur=c.execute("UPDATE public_trial_requests SET phone=?,status='NEW',updated_at=?,expires_at=? WHERE id=? AND status='LINKING'",(phone,_iso(now),_iso(expires),rid));c.commit()
+ finally:c.close()
+ row=get(rid)
+ if not row:raise ValueError('request_not_found')
+ if cur.rowcount==1:_push_created_event(row)
+ elif row.get('status')!='NEW':raise ValueError('request_not_actionable')
+ return {'status':'ok','request_id':rid,'request_status':row.get('status')}
 def get(request_id):
  ensure_schema();c=database.connect();r=c.execute('SELECT * FROM public_trial_requests WHERE id=?',(int(request_id),)).fetchone();c.close();return dict(r) if r else None
 def list_for_teacher(status=None,limit=100):
