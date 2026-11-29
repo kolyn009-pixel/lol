@@ -33,8 +33,10 @@ function role(win){
     return'student';
   }catch(_){return'student'}
 }
-function studentUrl(view){
-  if(!view||view==='dashboard')return APP_ORIGIN+'/app/cabinet/student.html';
+function inJournal(win){try{return /^\/(?:app|teacher)\/cabinet\//.test(new URL(win.webContents.getURL()).pathname)}catch(_){return false}}
+function studentUrl(view,journal){
+  /* Главная: из «Журнала» — в «Журнал», иначе по старому адресу (switch-link переведёт сам с учётом выбора) */
+  if(!view||view==='dashboard')return APP_ORIGIN+(journal?'/app/cabinet/student.html':'/app/');
   const u=new URL('/app/',APP_ORIGIN);
   u.searchParams.set('desktop',view);
   return u.toString();
@@ -58,12 +60,12 @@ function navigate(win,view){
   if(r==='teacher')return activateTeacherView(win,view);
   if(r==='parent'){
     if(view!=='dashboard')return false;
-    win.loadURL(APP_ORIGIN+'/app/cabinet/parent.html').catch(()=>{});
+    win.loadURL(APP_ORIGIN+(inJournal(win)?'/app/cabinet/parent.html':'/app/parent/')).catch(()=>{});
     return true;
   }
   const map={dashboard:'',schedule:'schedule',students:'',homework:'homework',messages:'chat',payments:'finance'};
   const target=map[view];if(target===undefined)return false;
-  win.loadURL(studentUrl(target)).catch(()=>{});return true;
+  win.loadURL(studentUrl(target,inJournal(win))).catch(()=>{});return true;
 }
 function commandTemplate(win){
   const r=role(win);

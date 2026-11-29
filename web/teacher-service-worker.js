@@ -1,6 +1,6 @@
 const CACHE='adelia-teacher-shell-v12';
 const NETWORK_LIMIT_MS=4500;
-const SHELL=['/teacher/','/teacher/cabinet/teacher.html','/app/tokens.css','/app/cabinet/cabinet.css','/app/cabinet/core.js'];
+const SHELL=['/teacher/','/teacher/cabinet/teacher.html'];
 const ICON='/app/assets/icons/adelia-icon-180.png?v=20260925-brand4';
 const BADGE='/app/assets/icons/adelia-icon-32.png?v=20260925-brand4';
 const TYPE_META={
@@ -57,11 +57,18 @@ function offlinePage(home,text){
  return new Response(html,{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }
 /* Сначала сеть (ждём не дольше NETWORK_LIMIT_MS), потом сохранённая копия; если копии нет — всё-таки дожидаемся сети. */
-function networkFirst(request,{cacheKey,fallback}={}){
- const live=fetch(request);
+function networkFirst(request,{cacheKey,fallback,page=false}={}){
+ const key=cacheKey||request;
+ const save=response=>{if(response&&response.ok&&cacheKey!==false){const copy=response.clone();caches.open(CACHE).then(c=>c.put(key,copy)).catch(()=>{})}return response};
+ const live=fetch(request).then(save);
+ live.catch(()=>{}); /* после таймаута ответ всё равно сохранится, а ошибка не попадёт в консоль */
  const limited=Promise.race([live,new Promise((_,reject)=>setTimeout(()=>reject(new Error('network_timeout')),NETWORK_LIMIT_MS))]);
- return limited.then(response=>{if(response.ok&&cacheKey!==false){const copy=response.clone();caches.open(CACHE).then(c=>c.put(cacheKey||request,copy)).catch(()=>{})}return response})
-  .catch(async()=>{const cached=(await caches.match(cacheKey||request))||(await caches.match(cacheKey||request,{ignoreSearch:true}));if(cached)return cached;try{return await live}catch(_){return fallback?fallback():Response.error()}});
+ return limited.catch(async()=>{
+  /* для страниц версия в адресе не важна; скрипты и стили отдаём только той же версии, чтобы не смешать старое с новым */
+  const cached=(await caches.match(key))||(page?await caches.match(key,{ignoreSearch:true}):undefined);
+  if(cached)return cached;
+  try{return await live}catch(_){return fallback?fallback():Response.error()}
+ });
 }
 self.addEventListener('fetch',event=>{
   const request=event.request;if(request.method!=='GET')return;
@@ -69,7 +76,7 @@ self.addEventListener('fetch',event=>{
   if(request.mode==='navigate'){
     if(!url.pathname.startsWith('/teacher/'))return;
     const keep=url.pathname==='/teacher/'||/^\/teacher\/cabinet\/[\w-]+\.html$/.test(url.pathname);
-    event.respondWith(networkFirst(request,{cacheKey:keep?url.pathname:false,fallback:()=>offlinePage('/teacher/','Нет подключения к интернету. Последние открытые страницы кабинета доступны, а расписание, сообщения и оплаты обновятся, когда сеть вернётся.')}));
+    event.respondWith(networkFirst(request,{page:true,cacheKey:keep?url.pathname:false,fallback:()=>offlinePage('/teacher/','Нет подключения к интернету. Последние открытые страницы кабинета доступны, а расписание, сообщения и оплаты обновятся, когда сеть вернётся.')}));
     return;
   }
   if(/\.(?:js|css|svg|png|woff2?)$/.test(url.pathname)||url.pathname.endsWith('.webmanifest'))event.respondWith(networkFirst(request));

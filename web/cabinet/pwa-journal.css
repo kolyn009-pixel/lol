@@ -1,0 +1,10 @@
+/* Карточка «включить уведомления» (её рисует /app/pwa.js) на страницах «Журнала»:
+   линейки вместо карточки, без теней и скруглений, один акцент. */
+body.cab .adelia-notify-card{border-radius:0;box-shadow:none;backdrop-filter:none;background:var(--paper,#FFFFFF);color:var(--ink,#111111);border:0;border-top:1px solid var(--ink,#111111);font-family:Inter,system-ui,sans-serif}
+body.cab .adelia-notify-card h3{font:400 20px/1.2 "Playfair Display",Georgia,serif}
+body.cab .adelia-notify-card p,body.cab .adelia-notify-note{color:#555555}
+body.cab .adelia-notify-actions button{border-radius:0;font-weight:600}
+body.cab .adelia-notify-enable{background:var(--accent,#5B3CC4)}
+body.cab .adelia-notify-later{border-color:var(--ink,#111111);color:var(--ink,#111111)}
+body.cab .adelia-notify-error{border-radius:0}
+body.cab .adelia-push-action{border-radius:0;box-shadow:none;background:var(--ink,#111111);font-weight:600}

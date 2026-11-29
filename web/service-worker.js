@@ -1,7 +1,7 @@
 const CACHE='adelia-student-journal-20261129';
 const NETWORK_LIMIT_MS=4500;
 const boundedFetch=request=>Promise.race([fetch(request),new Promise((_,reject)=>setTimeout(()=>reject(new Error('network_timeout')),NETWORK_LIMIT_MS))]);
-const SHELL=['/app/cabinet/student.html','/app/tokens.css','/app/cabinet/cabinet.css','/app/cabinet/core.js','/app/experience.css','/app/formula_explorer.js','/app/lesson_planner.js','/app/study_experience.js','/app/vendor/katex.min.js','/app/reliability.js','/app/reliability.css',
+const SHELL=['/app/cabinet/student.html','/app/experience.css','/app/formula_explorer.js','/app/lesson_planner.js','/app/study_experience.js','/app/vendor/katex.min.js','/app/reliability.js','/app/reliability.css',
  '/app/','/app/manifest.webmanifest','/app/assets/icons/adelia-icon-32.png?v=20260925-brand4','/app/assets/icons/adelia-icon-180.png?v=20260925-brand4','/app/assets/icons/adelia-icon-192.png?v=20260925-brand4','/app/assets/icons/adelia-icon-512.png?v=20260925-brand4',
  '/app/student_clean.css','/app/student_time.css','/app/pwa_connection_status.css','/app/student_chat.css','/app/student_next_step.css','/app/student_homework_plus.css','/app/formulas.css','/app/student_booking_ui.css','/app/group_events_ui.css','/app/desktop_payment.css',
  '/app/online_payment.js','/app/pwa.js','/app/install_runtime.js','/app/student_time.js','/app/pwa_connection_status.js','/app/app.js','/app/auth_flow_v2.js','/app/app_shell_plus.js','/app/student_boot.js','/app/student_booking_ui.js','/app/group_events_ui.js','/app/desktop_payment.js',
@@ -61,11 +61,18 @@ function offlinePage(home,text){
  return new Response(html,{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }
 /* Сначала сеть (ждём не дольше NETWORK_LIMIT_MS), потом сохранённая копия; если копии нет — всё-таки дожидаемся сети. */
-function networkFirst(request,{cacheKey,fallback}={}){
- const live=fetch(request);
+function networkFirst(request,{cacheKey,fallback,page=false}={}){
+ const key=cacheKey||request;
+ const save=response=>{if(response&&response.ok&&cacheKey!==false){const copy=response.clone();caches.open(CACHE).then(c=>c.put(key,copy)).catch(()=>{})}return response};
+ const live=fetch(request).then(save);
+ live.catch(()=>{}); /* после таймаута ответ всё равно сохранится, а ошибка не попадёт в консоль */
  const limited=Promise.race([live,new Promise((_,reject)=>setTimeout(()=>reject(new Error('network_timeout')),NETWORK_LIMIT_MS))]);
- return limited.then(response=>{if(response.ok&&cacheKey!==false){const copy=response.clone();caches.open(CACHE).then(c=>c.put(cacheKey||request,copy)).catch(()=>{})}return response})
-  .catch(async()=>{const cached=(await caches.match(cacheKey||request))||(await caches.match(cacheKey||request,{ignoreSearch:true}));if(cached)return cached;try{return await live}catch(_){return fallback?fallback():Response.error()}});
+ return limited.catch(async()=>{
+  /* для страниц версия в адресе не важна; скрипты и стили отдаём только той же версии, чтобы не смешать старое с новым */
+  const cached=(await caches.match(key))||(page?await caches.match(key,{ignoreSearch:true}):undefined);
+  if(cached)return cached;
+  try{return await live}catch(_){return fallback?fallback():Response.error()}
+ });
 }
 self.addEventListener('fetch',event=>{
  const request=event.request;if(request.method!=='GET')return;
@@ -73,7 +80,7 @@ self.addEventListener('fetch',event=>{
  if(request.mode==='navigate'&&url.pathname.startsWith('/app/')){
   /* Главная и страницы «Журнала» сохраняются: без сети откроется последняя загруженная версия. */
   const keep=url.pathname==='/app/'||/^\/app\/cabinet\/[\w-]+\.html$/.test(url.pathname);
-  event.respondWith(networkFirst(request,{cacheKey:keep?url.pathname:false,fallback:()=>offlinePage('/app/','Я не вижу интернета. Проверь подключение и попробуй снова: расписание, задания и сообщения появятся, как только сеть вернётся.')}));
+  event.respondWith(networkFirst(request,{page:true,cacheKey:keep?url.pathname:false,fallback:()=>offlinePage('/app/','Я не вижу интернета. Проверь подключение и попробуй снова: расписание, задания и сообщения появятся, как только сеть вернётся.')}));
   return;
  }
  const code=/\.(?:js|css|svg|png|woff2?)$/.test(url.pathname)||url.pathname.endsWith('/manifest.webmanifest');

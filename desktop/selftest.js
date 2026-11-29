@@ -100,8 +100,8 @@ check(files.bootstrap.includes("require('./role_startup').install()"),'role choo
 
 check(files.role.includes("loadFile(path.join(__dirname,'start.html'))"),'role chooser loads packaged start screen');
 check(files.role.includes("'/api/auth/teacher/code'"),'teacher code login wired');
-check(files.role.includes("APP_ORIGIN+'/app/cabinet/parent.html'"),'parent cabinet wired');
-check(files.role.includes("APP_ORIGIN+'/app/cabinet/teacher.html'"),'desktop teacher opens canonical document without redirect');
+check(files.role.includes("APP_ORIGIN+'/app/parent/'"),'parent cabinet wired');
+check(files.role.includes("APP_ORIGIN+'/app/teacher.html'"),'desktop teacher opens canonical document without redirect');
 check(web.pwa.includes("location.pathname==='/app/teacher.html'"),'PWA runtime recognizes canonical teacher document');
 check(web.studentSw.includes("url.pathname==='/app/teacher.html'"),'student service worker never intercepts canonical teacher document');
 check(web.teacher.includes('AdeliaTeacherBootGuard')&&web.teacher.includes('data-boot-reload'),'teacher boot watchdog prevents endless loading state');

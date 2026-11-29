@@ -7,6 +7,9 @@
 <meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="/app/teacher-manifest.webmanifest?v=20261129-journal">
 <link rel="apple-touch-icon" sizes="180x180" href="/app/assets/icons/adelia-mark-180.png?v=20261022-unified2">
+<link rel="stylesheet" href="/app/cabinet/pwa-journal.css?v=20261129-apps1">
+<script>/* офлайн и уведомления установленного приложения преподавателя (/teacher/); в браузере на /app/cabinet/ не подключаем, чтобы не завести вторую подписку через service worker ученика */
+if (location.pathname.indexOf('/teacher/') === 0) { var pwa = document.createElement('script'); pwa.src = '/app/pwa.js?v=20261112-navigation-push1'; document.head.appendChild(pwa); }</script>
 <title>Разделы кабинета — Аделия</title>
 <link rel="icon" href="/app/assets/icons/adelia-mark-32.png">
 <link rel="stylesheet" href="/app/tokens.css?v=20261122-journal2">

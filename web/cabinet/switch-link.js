@@ -37,7 +37,9 @@
   function journalTarget() {
     if (current.searchParams.has('classic')) return null;
     var hash = current.hash.replace(/^#/, '');
-    if (current.search) return null;
+    /* вход в программе для компьютера (?desktop_login=…) не мешает перейти в «Журнал» после входа */
+    var params = new URLSearchParams(current.search); params.delete('desktop_login');
+    if (params.toString()) return null;
     if (hash && !(role === 'teacher' && HASH_PAGE[hash])) return null;
     var url = hash ? next.replace(/[^/]+$/, HASH_PAGE[hash]) : next;
     if (!standalone()) return Promise.resolve(url);
@@ -51,7 +53,8 @@
   }
 
   function addLink() {
-    if (standalone() && !desktopApp() && !teacherApp) return;
+    /* в приложении родителя «Журнал» вне области, ссылку не показываем; ученику и преподавателю — показываем, чтобы можно было вернуться */
+    if (standalone() && !desktopApp() && !teacherApp && role !== 'student') return;
     var a = document.getElementById('cabSwitchLink');
     if (!a) {
       a = document.createElement('a');
