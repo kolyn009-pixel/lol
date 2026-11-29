@@ -7,11 +7,12 @@
 <title>Главная — Аделия</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/app/assets/icons/adelia-mark-32.png">
 <link rel="stylesheet" href="/app/tokens.css">
-<link rel="stylesheet" href="/app/cabinet/cabinet.css?v=20261122-journal2">
+<link rel="stylesheet" href="/app/cabinet/cabinet.css?v=20261129-journal3">
 </head>
 <body class="cab">
 <noscript>Для работы кабинета нужен JavaScript.</noscript>
 <script src="/app/cabinet/core.js?v=20261122-journal2"></script>
+<script src="/app/cabinet/formulas.js?v=20261129-journal1"></script>
 <script>
 (function () {
   var A = '/app/';
@@ -21,14 +22,15 @@
   var SECTION = new URLSearchParams(location.search).get('section');
   var PAYMENTS = '/app/cabinet/student.html?section=pay';
   var MESSAGES = '/app/cabinet/student.html?section=messages';
-  var isHomework = SECTION === 'homework', isLessons = SECTION === 'lessons', isPay = SECTION === 'pay', isMessages = SECTION === 'messages';
+  var FORMULAS = '/app/cabinet/student.html?section=formulas';
+  var isHomework = SECTION === 'homework', isLessons = SECTION === 'lessons', isPay = SECTION === 'pay', isMessages = SECTION === 'messages', isFormulas = SECTION === 'formulas';
   var MENU = [
     { key: 'home', label: 'Главная', href: '/app/cabinet/student.html', phone: true },
     { key: 'lessons', label: 'Занятия', href: LESSONS, phone: true },
     { key: 'homework', label: 'Домашние задания', short: 'ДЗ', href: HOMEWORK, phone: true },
     { key: 'messages', label: 'Сообщения', href: MESSAGES, phone: true },
     { key: 'pay', label: 'Оплата', href: PAYMENTS },
-    { key: 'formulas', label: 'Формулы', href: C.legacy('student', 'formulas') }
+    { key: 'formulas', label: 'Формулы', href: FORMULAS }
   ];
   var MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   var body, name = '', hadData = false, loading = false;
@@ -411,11 +413,16 @@
   }
 
   C.boot({
-    role: 'student', menu: MENU, active: isHomework ? 'homework' : isLessons ? 'lessons' : isPay ? 'pay' : isMessages ? 'messages' : 'home', notifications: MESSAGES,
+    role: 'student', menu: MENU, active: isHomework ? 'homework' : isLessons ? 'lessons' : isPay ? 'pay' : isMessages ? 'messages' : isFormulas ? 'formulas' : 'home', notifications: MESSAGES,
     render: function (main, s) {
       if (isHomework) {
         document.title = 'Домашние задания — Аделия';
         return homeworkScreen(main);
+      }
+      if (isFormulas) {
+        document.title = 'Формулы — Аделия';
+        main.appendChild(C.el('h1', 'cab-title', 'Формулы'));
+        return window.CabFormulas.render(main, { onUnauthorized: function () { location.replace(C.classic(A)); } });
       }
       if (isMessages) {
         document.title = 'Сообщения — Аделия';
