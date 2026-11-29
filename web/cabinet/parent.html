@@ -19,14 +19,17 @@
 <noscript>Для работы кабинета нужен JavaScript.</noscript>
 <script src="/app/parent/legal_gate.js?v=20261002-1"></script>
 <script src="/app/cabinet/core.js?v=20261122-journal2"></script>
+<script src="/app/cabinet/chat.js?v=20261129-journal1"></script>
 <script>
 (function () {
   var P = '/app/parent/';
+  var MESSAGES = '/app/cabinet/parent.html?section=messages';
+  var isMessages = new URLSearchParams(location.search).get('section') === 'messages';
   var MENU = [
     { key: 'home', label: 'Главная', href: '/app/cabinet/parent.html', phone: true },
-    { key: 'lessons', label: 'Занятия', href: '#lessons', phone: true },
-    { key: 'pay', label: 'Оплата', href: '#payments', phone: true },
-    { key: 'messages', label: 'Сообщения', href: C.legacy('parent', 'messages'), phone: true }
+    { key: 'lessons', label: 'Занятия', href: '/app/cabinet/parent.html#lessons', phone: true },
+    { key: 'pay', label: 'Оплата', href: '/app/cabinet/parent.html#payments', phone: true },
+    { key: 'messages', label: 'Сообщения', href: MESSAGES, phone: true }
   ];
   var MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   var FMT = { INDIVIDUAL: 'Индивидуально', GROUP: 'Группа', OPEN_EVENT: 'Событие' };
@@ -104,7 +107,7 @@
     s.appendChild(C.el('p', 'c-row-s', sub));
     var w = d.payment_summary || {};
     if (num(w.waiting_count) > 0) {
-      var r = C.el('div', 'c-row'); r.appendChild(C.el('span', 'c-pay due', 'Ждёт оплата: ' + rub(num(w.waiting_amount)) + ' ₽'));
+      var r = C.el('div', 'c-row'); r.appendChild(C.el('span', 'c-pay due', 'Ждёт оплаты: ' + rub(num(w.waiting_amount)) + ' ₽'));
       r.appendChild(C.button('Оплатить', 'primary', C.classic(P))); s.appendChild(r);
     }
     return s;
@@ -167,9 +170,66 @@
     }).then(function () { loading = false; });
   }
 
+  function messagesScreen(main) {
+    main.appendChild(C.el('h1', 'cab-title', 'Сообщения'));
+    main.appendChild(C.el('p', 'cab-sub', 'Переписка с преподавателем о занятиях Вашего ребёнка.'));
+    var bar = C.el('div', 'c-kids'), box = C.el('div'), chat = null;
+    bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Ребёнок');
+    main.append(bar, box);
+    function unauthorized() { location.replace(C.classic(P)); }
+    function open(kid, kids) {
+      sel = kid.id; try { sessionStorage.setItem('adelia:parent:kid', String(kid.id)); } catch (e) {}
+      bar.replaceChildren(); bar.hidden = kids.length < 2;
+      kids.forEach(function (k) {
+        var b = C.el('button', '', k.name || 'Ребёнок'); b.type = 'button'; b.setAttribute('aria-pressed', String(num(k.id) === num(kid.id)));
+        b.addEventListener('click', function () { if (num(k.id) !== num(sel)) open(k, kids); });
+        bar.appendChild(b);
+      });
+      if (chat) chat.destroy();
+      box.replaceChildren();
+      var marking = false;
+      chat = CabChat.mount(box, {
+        load: function () {
+          return C.api('/parent/messages?limit=200&student_id=' + encodeURIComponent(kid.id)).then(function (d) {
+            var items = (d && d.items) || [];
+            if (!marking && items.some(function (m) { return m.direction === 'OUT' && !m.read_at; })) {
+              marking = true;
+              C.api('/parent/messages/read', { method: 'POST', body: { student_id: Number(kid.id) } }).then(function () { C.setBell(0); }, function () {}).then(function () { marking = false; });
+            }
+            return items;
+          });
+        },
+        send: function (text, att) { return C.api('/parent/messages/send', { method: 'POST', body: { student_id: Number(kid.id), text: text, attachment: att } }); },
+        upload: CabChat.upload('/api/parent/messages/upload', { student_id: kid.id }),
+        mine: function (m) { return m.direction === 'IN'; },
+        meLabel: 'Вы',
+        placeholder: 'Вопрос о занятиях, оплате или расписании',
+        emptyText: 'Сообщений пока нет. Напишите, и преподаватель ответит здесь.',
+        texts: {
+          required: 'Напишите сообщение или прикрепите файл.',
+          retry: 'Текст сохранён, попробуйте ещё раз.',
+          offline: 'Нет связи. Сообщение можно отправить, когда сеть появится.',
+          errors: { invalid_message: 'Сообщение пустое или длиннее 4000 символов.' }
+        },
+        onUnauthorized: unauthorized
+      });
+    }
+    box.appendChild(C.el('div', 'c-skel'));
+    function start() {
+      return C.api('/parent/messages/students').then(function (d) {
+        var kids = (d && d.items) || [];
+        if (!kids.length) { box.replaceChildren(C.empty('К вашему кабинету пока не подключён ребёнок. Напишите Аделии, и мы поможем.')); return; }
+        if (sel == null) { try { sel = Number(sessionStorage.getItem('adelia:parent:kid')) || null; } catch (e) {} }
+        open(kids.filter(function (k) { return num(k.id) === num(sel); })[0] || kids[0], kids);
+      }, function (e) { if (e.status === 401) { unauthorized(); return; } box.replaceChildren(C.error(e.message, start)); });
+    }
+    return start();
+  }
+
   C.boot({
-    role: 'parent', menu: MENU, active: 'home', notifications: C.legacy('parent', 'messages'),
+    role: 'parent', menu: MENU, active: isMessages ? 'messages' : 'home', notifications: MESSAGES,
     render: function (main) {
+      if (isMessages) { document.title = 'Сообщения — Аделия'; return messagesScreen(main); }
       body = document.createElement('div'); body.setAttribute('aria-live', 'polite');
       for (var i = 0; i < 3; i++) body.appendChild(C.el('div', 'c-skel'));
       main.appendChild(body); document.title = 'Главная — Аделия';

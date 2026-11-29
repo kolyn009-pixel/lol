@@ -13,6 +13,7 @@
 <noscript>Для работы кабинета нужен JavaScript.</noscript>
 <script src="/app/cabinet/core.js?v=20261122-journal2"></script>
 <script src="/app/cabinet/formulas.js?v=20261129-journal1"></script>
+<script src="/app/cabinet/chat.js?v=20261129-journal1"></script>
 <script>
 (function () {
   var A = '/app/';
@@ -257,93 +258,25 @@
     return refresh();
   }
 
-  var SEND_ERR = { text_required: 'Напиши сообщение или прикрепи файл.', text_too_long: 'Сообщение длиннее 4000 символов. Раздели его на части.' };
-  function msgTime(v) {
-    var d = new Date(v); if (!v || isNaN(d)) return '';
-    var today = new Date().toDateString() === d.toDateString();
-    return (today ? '' : d.getDate() + ' ' + MON[d.getMonth()] + ', ') + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  }
-  function msgAttachments(m) {
-    var at = m.attachment;
-    var list = Array.isArray(at) ? at : at && Array.isArray(at.items) ? at.items : at ? [at] : [];
-    if (!list.length && m.attachment_ref) list = [{ url: /^\/api\//.test(m.attachment_ref) ? m.attachment_ref : '', name: m.attachment_name, kind: m.attachment_type }];
-    return list.filter(function (a) { return a && /^(\/api\/|https:\/\/)/.test(String(a.url || '')); });
-  }
-  function bubble(m) {
-    var mine = m.direction === 'IN', b = C.el('div', 'msg-b ' + (mine ? 'out' : 'in'));
-    if (m.text) b.appendChild(C.el('div', 'msg-text', m.text));
-    msgAttachments(m).forEach(function (a) {
-      var l = C.el('a', 'msg-att', (String(a.kind || '').toLowerCase() === 'photo' ? 'Фото: ' : 'Файл: ') + (a.name || 'открыть'));
-      l.href = a.url; l.target = '_blank'; l.rel = 'noopener'; b.appendChild(l);
-    });
-    var meta = [mine ? 'Ты' : 'Преподаватель', msgTime(m.created_at)];
-    if (mine) meta.push(m.status === 'READ' ? 'прочитано' : m.status === 'FAILED' ? 'не доставлено' : 'отправлено');
-    b.appendChild(C.el('span', 'msg-b-t', meta.filter(Boolean).join(' · ')));
-    return b;
-  }
-
   function messagesScreen(main) {
     main.appendChild(C.el('h1', 'cab-title', 'Сообщения'));
     main.appendChild(C.el('p', 'cab-sub', 'Переписка с преподавателем. Она сохраняется в Аделии.'));
-    var hist = C.el('div', 'msg-hist'); hist.setAttribute('role', 'log'); hist.setAttribute('aria-label', 'История сообщений');
-    var form = C.el('form', 'msg-form'), ta = C.el('textarea', 'msg-ta');
-    ta.rows = 3; ta.maxLength = 4000; ta.placeholder = 'Спроси о занятии, домашке или расписании'; ta.setAttribute('aria-label', 'Сообщение');
-    var row = C.el('div', 'msg-form-row'), pick = C.el('label', 'c-btn msg-pick', 'Файл'), file = document.createElement('input');
-    file.type = 'file'; file.accept = 'image/*,application/pdf'; file.hidden = true; pick.appendChild(file);
-    var fname = C.el('span', 'msg-fname'), send = C.el('button', 'c-btn primary', 'Отправить'); send.type = 'submit';
-    var state = C.el('p', 'msg-state'); state.setAttribute('aria-live', 'polite');
-    row.append(pick, fname, send); form.append(ta, row, state);
-    main.append(hist, form);
-    var last = '', busy = false, polling = false;
-    file.addEventListener('change', function () { fname.textContent = file.files[0] ? file.files[0].name : ''; });
-    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) form.requestSubmit(); });
-
-    function refresh(force) {
-      if (polling || (document.hidden && !force)) return Promise.resolve(); polling = true;
-      return C.api('/student/messages?limit=200').then(function (d) {
-        var items = (d && d.items) || [], sig = items.map(function (m) { return m.id + ':' + m.status; }).join(',');
-        if (sig !== last || force) {
-          var stick = hist.scrollHeight - hist.scrollTop - hist.clientHeight < 90;
-          if (items.length) hist.replaceChildren.apply(hist, items.map(bubble));
-          else hist.replaceChildren(C.empty('Сообщений пока нет. Напиши — преподаватель ответит здесь.'));
-          last = sig; if (stick || force) hist.scrollTop = hist.scrollHeight;
-        }
-        if (state.dataset.net) { state.textContent = ''; delete state.dataset.net; }
-        C.setBell(0);
-      }, function (e) {
-        if (e.status === 401) { location.replace(C.classic(A)); return; }
-        if (!last) hist.replaceChildren(C.error(e.message, function () { refresh(true); }));
-        else if (!busy) { state.textContent = 'Нет связи. Сообщение можно отправить, когда сеть появится.'; state.dataset.net = '1'; }
-      }).then(function () { polling = false; });
-    }
-
-    function upload(f) {
-      var fd = new FormData(); fd.append('file', f);
-      return fetch('/api/student/message-media/upload', { method: 'POST', credentials: 'same-origin', body: fd }).then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error('Не получилось загрузить файл.'); return j.attachment; });
-      });
-    }
-
-    form.addEventListener('submit', function (e) {
-      e.preventDefault(); if (busy) return;
-      var text = ta.value.trim(), f = file.files[0];
-      if (!text && !f) { state.textContent = SEND_ERR.text_required; return; }
-      busy = true; send.disabled = true; state.textContent = f ? 'Загружаю файл…' : 'Отправляю…';
-      Promise.resolve(f ? upload(f) : null).then(function (att) {
-        return C.api('/student/message', { method: 'POST', body: { text: text, attachment: att } });
-      }).then(function () {
-        ta.value = ''; file.value = ''; fname.textContent = ''; state.textContent = 'Отправлено';
-        return refresh(true);
-      }, function (err) {
-        if (err.status === 401) { location.replace(C.classic(A)); return; }
-        state.textContent = 'Не получилось отправить. ' + (SEND_ERR[err.message] || 'Текст сохранён, попробуй ещё раз.');
-      }).then(function () { busy = false; send.disabled = false; });
-    });
-
-    var timer = setInterval(function () { refresh(false); }, 20000);
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(false); });
-    window.addEventListener('pagehide', function () { clearInterval(timer); });
-    return refresh(true);
+    return CabChat.mount(main, {
+      load: function () { return C.api('/student/messages?limit=200').then(function (d) { C.setBell(0); return (d && d.items) || []; }); },
+      send: function (text, att) { return C.api('/student/message', { method: 'POST', body: { text: text, attachment: att } }); },
+      upload: CabChat.upload('/api/student/message-media/upload'),
+      mine: function (m) { return m.direction === 'IN'; },
+      meLabel: 'Ты',
+      placeholder: 'Спроси о занятии, домашке или расписании',
+      emptyText: 'Сообщений пока нет. Напиши — преподаватель ответит здесь.',
+      texts: {
+        required: 'Напиши сообщение или прикрепи файл.',
+        retry: 'Текст сохранён, попробуй ещё раз.',
+        offline: 'Нет связи. Сообщение можно отправить, когда сеть появится.',
+        errors: { text_too_long: 'Сообщение длиннее 4000 символов. Раздели его на части.' }
+      },
+      onUnauthorized: function () { location.replace(C.classic(A)); }
+    }).ready;
   }
 
   function finSection(f, n) {
