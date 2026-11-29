@@ -6,12 +6,12 @@
 <meta name="robots" content="noindex">
 <title>Разделы кабинета — Аделия</title>
 <link rel="icon" href="/app/assets/icons/adelia-mark-32.png">
-<link rel="stylesheet" href="/app/tokens.css">
-<link rel="stylesheet" href="/app/cabinet/cabinet.css?v=20261122-journal2">
+<link rel="stylesheet" href="/app/tokens.css?v=20261122-journal2">
+<link rel="stylesheet" href="/app/cabinet/cabinet.css?v=20261129-teacher1">
 </head>
 <body class="cab">
 <noscript>Для работы кабинета нужен JavaScript.</noscript>
-<script src="/app/cabinet/core.js?v=20261122-journal2"></script>
+<script src="/app/cabinet/core.js?v=20261129-teacher1"></script>
 <script src="/app/cabinet/materials.js?v=20261122-journal3"></script>
 <script>
 (function () {
@@ -19,7 +19,7 @@
   var more = new URLSearchParams(location.search).get('section') === 'more';
   var title = more ? 'Другие разделы' : 'Материалы';
   var links = [
-    ['Учебные планы', 'plans'], ['Прогресс учеников', 'analytics'], ['Заявки', 'requests'],
+    ['Учебные планы', 'plans'], ['Прогресс учеников', 'analytics'], ['Заявки', '/app/cabinet/requests.html'],
     ['Тарифы и абонементы', 'finance'], ['Состояние Аделии', 'health'],
     ['Моё обучение', '/app/self-study.html'],
     ['Документы сайта', '/app/legal-admin.html']

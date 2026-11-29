@@ -54,6 +54,15 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
                 return self._json(200,teacher_today.today(int(auth.get('id') or 0)))
             except Exception as exc:
                 print('[web-api] teacher today error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'internal_error'})
+        if urlparse(self.path).path in {'/api/teacher/group/unpaid','/api/teacher/finance/balances'}:
+            auth=self._teacher()
+            if not auth:return self._json(401,{'error':'unauthorized'})
+            try:
+                from web_backend import teacher_cabinet_extras as extras
+                if urlparse(self.path).path.endswith('/balances'):return self._json(200,extras.balances())
+                return self._json(200,extras.unpaid(int(auth.get('id') or 0)))
+            except Exception as exc:
+                print('[web-api] teacher cabinet extras error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'internal_error'})
         parsed=urlparse(self.path);path=parsed.path;q=parse_qs(parsed.query)
         if serve_study_pwa(self,path):return
         if path in SELF_STUDY_GET:return self.self_study_route(path,q)

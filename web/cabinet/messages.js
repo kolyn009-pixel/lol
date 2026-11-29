@@ -36,7 +36,6 @@
       b.appendChild(side); b.addEventListener('click', function () { openConv(x.id); }); f.appendChild(b);
     });
     listBox.replaceChildren(f);
-    C.setBell(unread);
   }
 
   /* ---- диалог ---- */
@@ -112,9 +111,17 @@
     }, function (e) { stateEl.textContent = 'Не удалось отправить: ' + err(e); }).then(function () { st.sending = false; [].forEach.call(btns, function (b) { b.disabled = false; }); });
   }
 
+  var listSig = '', pollN = 0;
+  function sigOf(x) { return x ? [x.id, x.last_at || x.updated_at, x.last_body, x.unread].join('|') : ''; }
   function refreshList() {
     return C.api('/teacher/messages?limit=200').then(function (d) {
-      st.items = d.items || []; if (st.active) st.active = st.items.filter(function (i) { return i.id === st.active.id; })[0] || st.active; paintList();
+      var items = d.items || [], sig = items.map(sigOf).join(';');
+      st.items = items; if (st.active) st.active = st.items.filter(function (i) { return i.id === st.active.id; })[0] || st.active;
+      if (sig === listSig) return; listSig = sig;
+      /* не сбиваем фокус и курсор в поиске, пока преподаватель печатает */
+      var s0 = document.activeElement && document.activeElement.classList.contains('msg-search') ? document.activeElement.selectionStart : null;
+      paintList();
+      if (s0 != null) { var n = listBox.querySelector('.msg-search'); if (n) { n.focus(); n.setSelectionRange(s0, s0); } }
     });
   }
   function openStudent() {
@@ -133,10 +140,16 @@
       C.toast('Не удалось открыть диалог: ' + err(e));
     });
   }
+  /* Каждые 15 секунд обновляем только список. Переписку открытого диалога догружаем,
+     когда в нём что-то изменилось, и раз в минуту — ради отметок о прочтении. */
   function poll() {
     if (polling || document.hidden || st.sending) return; polling = true;
-    var cid = st.active && st.active.id;
-    refreshList().then(function () { return cid ? loadHist(cid) : null; }).then(function (h) {
+    var cid = st.active && st.active.id, before = sigOf(st.active);
+    pollN++;
+    refreshList().then(function () {
+      if (!cid) return null;
+      return sigOf(st.active) !== before || pollN % 4 === 0 ? loadHist(cid) : null;
+    }).then(function (h) {
       if (h && st.active && st.active.id === cid && !st.sending && JSON.stringify(h) !== JSON.stringify(st.hist)) { st.hist = h; paintHist(false); }
       if (h) ack();
     }).catch(function (e) { if (e && e.status === 401) location.replace(C.classic('/app/teacher.html')); }).then(function () { polling = false; });

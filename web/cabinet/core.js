@@ -7,8 +7,17 @@
   var HOME = { teacher: '/app/teacher.html', student: '/app/', parent: '/app/parent/' };
   var NEWHOME = { teacher: '/app/cabinet/teacher.html', student: '/app/cabinet/student.html', parent: '/app/cabinet/parent.html' };
   var OLD_RE = /^\/(teacher\/?|app\/?|app\/index\.html|app\/teacher\.html|app\/parent\/?|app\/parent\/index\.html)$/;
+  /* Установленное приложение преподавателя живёт в /teacher/: держим ссылки внутри этой области,
+     иначе телефон откроет страницу во встроенном браузере. /teacher/ отдаёт те же файлы, что /app/. */
+  C.teacherScope = /^\/teacher\//.test(location.pathname);
+  C.scoped = function (u) {
+    if (!C.teacherScope || !u) return u;
+    return String(u).replace(/^\/app\/cabinet\//, '/teacher/cabinet/').replace(/^\/app\/teacher\.html/, '/teacher/');
+  };
+  if (C.teacherScope) { NEWHOME.teacher = C.scoped(NEWHOME.teacher); HOME.teacher = '/teacher/'; }
   /* ссылка в старый кабинет: добавляет classic=1, сохраняя параметры раздела и хэш */
   C.classic = function (u) {
+    u = C.scoped(u);
     var m = String(u || '').match(/^([^?#]*)(\?[^#]*)?(#.*)?$/); if (!m || !OLD_RE.test(m[1])) return u;
     var q = m[2] || ''; if (/[?&]classic=1(&|$)/.test(q)) return u;
     return m[1] + (q ? q + '&' : '?') + 'classic=1' + (m[3] || '');
@@ -17,6 +26,7 @@
     return C.classic(HOME[role] + (section ? '?section=' + encodeURIComponent(section) : ''));
   };
   C.goOld = function () { try { localStorage.setItem('adelia:cabinet', 'old'); } catch (e) {} };
+  try { if (localStorage.getItem('adelia:cabinet') !== 'old') localStorage.setItem('adelia:cabinet', 'new'); } catch (e) {}
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   C.esc = esc;
@@ -82,6 +92,89 @@
     var act = el('div', 'c-actions');
     (o.actions || []).forEach(function (a) { if (typeof a === 'string') act.insertAdjacentHTML('beforeend', a); else if (a) act.appendChild(a); });
     row.appendChild(act); return row;
+  };
+
+  /* ---- ход урока: начать / завершить (индивидуальный и групповой) ---- */
+  var FLOW_ERR = {
+    payment_required: 'Занятие не оплачено. Отметьте оплату или дождитесь её.',
+    invalid_status: 'Это занятие уже нельзя начать.',
+    not_found: 'Занятие не найдено. Обновите страницу.',
+    not_started: 'Занятие ещё не началось, завершать пока нечего.',
+    group_lesson_quorum_not_met: 'Пока мало участников подтвердили участие и оплату. Проверьте список группы.',
+    group_lesson_has_unresolved_admissions: 'Есть участники, которых нужно допустить или отклонить. Откройте список участников.',
+    group_lesson_not_startable: 'Это групповое занятие уже нельзя начать.',
+    group_lesson_not_found: 'Групповое занятие не найдено. Обновите страницу.',
+    cross_origin_forbidden: 'Обновите страницу и повторите.',
+    server_error: 'Сервер не справился. Попробуйте ещё раз.'
+  };
+  C.flowError = function (e) {
+    var m = (e && e.message) || ''; return FLOW_ERR[m] || (/^[a-z_]+$/.test(m) ? 'Не получилось. Попробуйте ещё раз.' : m || 'Не получилось. Попробуйте ещё раз.');
+  };
+  var DONE_RE = /^(COMPLETED|FINISHED|CANCELLED|LATE_CANCELLED|REJECTED|SICKNESS|NO_SHOW)$/;
+  C.lessonState = function (l) {
+    var s = String(l.lesson_status || l.status || '').toUpperCase();
+    if (DONE_RE.test(s)) return 'done';
+    if (s === 'IN_PROGRESS' || s === 'STARTED') return 'live';
+    return 'planned';
+  };
+  C.isGroupLesson = function (l) { return l.kind === 'group_lesson' || l.kind === 'group' || l.format === 'GROUP' || l.group_id != null && l.user_id == null; };
+  /* Открывает ссылку в новой вкладке, созданной синхронно по клику (иначе браузер блокирует окно). */
+  C.startLesson = function (l) {
+    var w = null; try { w = window.open('', '_blank'); } catch (_) {}
+    var group = C.isGroupLesson(l);
+    var req = group ? C.api('/teacher/group-lesson/start', { method: 'POST', body: { lesson_id: Number(l.id) } })
+      : C.api('/teacher/lesson/open-entry', { method: 'POST', body: { lesson_id: Number(l.id) } });
+    return req.then(function (r) {
+      var url = group ? (r.telemost && r.telemost.join_url) || l.telemost_join_url : r.meeting_url;
+      if (url && /^https?:\/\//.test(url)) {
+        if (w) { w.opener = null; w.location = url; } else window.open(url, '_blank', 'noopener');
+        if (window.adeliaDesktop && window.adeliaDesktop.desktop && window.adeliaDesktop.openLessonTool) { try { window.adeliaDesktop.openLessonTool('meeting', url); } catch (_) {} }
+      } else if (w) w.close();
+      C.toast(group ? 'Групповое занятие начато.' : 'Занятие открыто. Ученик получил ссылку.');
+      document.dispatchEvent(new CustomEvent('adelia:lesson-flow-changed', { detail: { id: l.id, group: group } }));
+      return r;
+    }, function (e) { if (w) w.close(); e.message = C.flowError(e); throw e; });
+  };
+  C.finishLesson = function (l) {
+    var group = C.isGroupLesson(l);
+    return new Promise(function (resolve) {
+      var body = el('div'), ta = null;
+      body.appendChild(el('p', '', group ? 'Доступ к Телемосту через Аделию закроется для всех участников.' : 'Аделия зафиксирует время и закроет доступ к Телемосту.'));
+      if (!group) {
+        ta = el('textarea', 'c-ta'); ta.rows = 3; ta.maxLength = 2000; ta.placeholder = 'Короткий комментарий к уроку (можно оставить пустым)';
+        ta.setAttribute('aria-label', 'Комментарий к уроку'); body.appendChild(ta);
+      }
+      var out = el('div'); out.setAttribute('aria-live', 'polite'); body.appendChild(out);
+      var busy = false, handle;
+      handle = C.modal({ title: 'Завершить занятие?', body: body, actions: [
+        { text: 'Отмена', kind: 'secondary', onClick: function () { resolve(null); } },
+        { text: 'Завершить', kind: 'primary', onClick: function () {
+          if (busy) return false; busy = true; out.replaceChildren();
+          var req = group ? C.api('/teacher/group-lesson/finish', { method: 'POST', body: { lesson_id: Number(l.id) } })
+            : C.api('/teacher/lesson/finish', { method: 'POST', body: { lesson_id: Number(l.id), attendance_status: 'PRESENT', mode: 'NOW', tutor_comment: ta ? ta.value.trim() : null } });
+          req.then(function (r) {
+            if (window.adeliaDesktop && window.adeliaDesktop.endLessonWorkspace) { try { window.adeliaDesktop.endLessonWorkspace(); } catch (_) {} }
+            handle.close();
+            C.toast('Занятие завершено.');
+            document.dispatchEvent(new CustomEvent('adelia:lesson-flow-changed', { detail: { id: l.id, group: group } }));
+            resolve(r);
+          }, function (e) { busy = false; out.replaceChildren(C.error(C.flowError(e))); });
+          return false;
+        } }
+      ] });
+    });
+  };
+  /* Кнопки хода урока для строки/карточки. Возвращает массив узлов. */
+  C.flowButtons = function (l) {
+    var st = C.lessonState(l), out = [];
+    if (st === 'done') return out;
+    var go = C.button(st === 'live' ? 'Открыть занятие' : 'Начать', 'primary', function () {
+      go.disabled = true;
+      C.startLesson(l).catch(function (e) { C.toast(e.message); }).then(function () { go.disabled = false; });
+    });
+    out.push(go);
+    if (st === 'live') out.push(C.button('Завершить', 'secondary', function () { C.finishLesson(l); }));
+    return out;
   };
 
   var ATTN = { homework: 'Работы на проверку', receipt: 'Чеки на подтверждение', request: 'Заявки', message: 'Сообщения' };
@@ -196,6 +289,16 @@
       tabs.appendChild(mb); document.body.appendChild(more); document.body.appendChild(tabs);
 
       C.main = main;
+      /* Колокольчик одинаковый на всех страницах преподавателя: всё, что требует внимания. */
+      if (role === 'teacher' && opts.active !== 'today') {
+        var bellLoad = function () {
+          C.api('/teacher/today').then(function (d) {
+            C.setBell((d.attention || []).reduce(function (t, x) { return t + (Number(x.count) || 0); }, 0));
+          }, function () {});
+        };
+        bellLoad();
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) bellLoad(); });
+      }
       Promise.resolve().then(function () { return opts.render(main, s); }).catch(function (e) {
         if (e && e.status === 401) { location.replace(C.classic(home)); return; }
         main.innerHTML = ''; main.appendChild(C.error((e && e.message) || 'Что-то пошло не так.', function () { location.reload(); }));

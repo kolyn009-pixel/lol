@@ -9,7 +9,7 @@
   var PSTAT = { PAID: 'Оплачено', WAITING: 'Ожидает оплаты', PENDING: 'На проверке', REVERSED: 'Подтверждение отменено', RECEIPT_SENT: 'Чек отправлен' };
   var MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   var el = function (t, c, x) { return C.el(t, c, x); };
-  var root, hadData = false, loading = false, openUser = null, students = [], fin = {};
+  var root, hadData = false, loading = false, openUser = null, students = [], fin = {}, bal = null;
 
   function rub(n) { return Number(n || 0).toLocaleString('ru-RU') + ' ₽'; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -26,10 +26,30 @@
   }
 
   /* ---- 01 ждут оплаты ---- */
-  function waitingSection(items) {
+  function groupRow(g) {
+    var r = el('article', 'pay-row'), info = el('div', 'pay-info');
+    info.appendChild(el('div', 'pay-who', g.name || 'Ученик'));
+    var meta = el('div', 'pay-meta');
+    meta.appendChild(el('span', 'c-tag', 'Группа'));
+    meta.appendChild(el('span', '', g.group_name || ''));
+    meta.appendChild(el('span', '', whenText(g.start_time)));
+    info.appendChild(meta); r.appendChild(info);
+    r.appendChild(el('div', 'pay-sum', Number(g.price) > 0 ? rub(g.price) : 'Цена не задана'));
+    var a = el('div', 'c-actions');
+    a.appendChild(C.button('Написать', 'secondary', '/app/cabinet/messages.html?student=' + encodeURIComponent(g.user_id)));
+    a.appendChild(C.button('Группа', 'text', '/app/cabinet/students.html?' + new URLSearchParams({ group: g.group_id, lesson: g.lesson_id })));
+    r.appendChild(a); return r;
+  }
+  function waitingSection(items, groupItems) {
     var s = C.section('01', 'Ждут оплаты');
     var list = items.filter(function (l) { return UNPAID.indexOf(String(l.payment_status || '').toUpperCase()) >= 0 && DEAD.indexOf(String(l.lesson_status || '').toUpperCase()) < 0; });
-    if (!list.length) { s.appendChild(C.empty('Неоплаченных занятий нет. Всё сошлось.')); return s; }
+    groupItems = groupItems || [];
+    if (!list.length && !groupItems.length) { s.appendChild(C.empty('Неоплаченных занятий нет. Всё сошлось.')); return s; }
+    if (groupItems.length) {
+      s.appendChild(el('p', 'c-label', 'ГРУППОВЫЕ ЗАНЯТИЯ · БЛИЖАЙШИЕ 2 НЕДЕЛИ'));
+      groupItems.forEach(function (g) { s.appendChild(groupRow(g)); });
+      if (list.length) s.appendChild(el('p', 'c-label', 'ИНДИВИДУАЛЬНЫЕ ЗАНЯТИЯ'));
+    }
     list.forEach(function (l) {
       var r = el('article', 'pay-row'), info = el('div', 'pay-info');
       info.appendChild(el('div', 'pay-who', l.name || 'Ученик'));
@@ -79,7 +99,10 @@
     }
     if (action === 'REJECT') {
       C.modal({ title: 'Отклонить чек?', body: 'Ученик сможет отправить новый файл.', actions: [{ text: 'Отмена', kind: 'secondary' }, { text: 'Отклонить', kind: 'primary', onClick: function () { go(); } }] });
-    } else go();
+    } else {
+      var what = (x.name || 'Ученик') + ' · ' + rub(x.total_amount) + (x.lessons_count ? ' · ' + x.lessons_count + ' ' + plural(x.lessons_count, 'занятие', 'занятия', 'занятий') : '');
+      C.modal({ title: 'Подтвердить оплату?', body: what + '. Занятия будут зачислены ученику.', actions: [{ text: 'Отмена', kind: 'secondary' }, { text: 'Подтвердить', kind: 'primary', onClick: function () { go(); } }] });
+    }
   }
 
   /* ---- 03 ученики ---- */
@@ -92,7 +115,7 @@
       var b = el('button', 'pay-stu'); b.type = 'button'; b.setAttribute('aria-label', 'Открыть: ' + u.name);
       b.appendChild(el('span', 'pay-who', u.name));
       var m = el('span', 'pay-meta');
-      var left = f ? Number(f.totals.lessons_left) : null;
+      var left = bal ? Number(bal[String(u.id)] || 0) : f ? Number(f.totals.lessons_left) : null;
       m.appendChild(el('span', '', left == null ? 'Остаток: —' : 'Остаток: ' + left + ' ' + plural(left, 'занятие', 'занятия', 'занятий')));
       m.appendChild(el('span', debt > 0 ? 'pay-debt' : '', debt > 0 ? 'Долг ' + rub(debt) : 'Долга нет'));
       b.appendChild(m); b.appendChild(el('span', 'pay-arrow', '→')); b.setAttribute('data-uid', u.id);
@@ -148,9 +171,8 @@
   function paint(parts) {
     parts = parts || paint.last; paint.last = parts;
     var f = document.createDocumentFragment();
-    f.append(waitingSection(parts.lessons), receiptsSection(parts.receipts), studentsSection(), totalsSection(parts.dash));
+    f.append(waitingSection(parts.lessons, parts.groups), receiptsSection(parts.receipts), studentsSection(), totalsSection(parts.dash));
     root.replaceChildren(f);
-    C.setBell((parts.receipts.items || []).filter(function (x) { return String(x.receipt_status).toUpperCase() === 'WAITING'; }).length);
   }
 
   function opt(p) { return p.then(function (v) { return { v: v }; }, function (e) { if (e.status === 401) throw e; return { e: e }; }); }
@@ -161,15 +183,19 @@
       opt(C.api('/teacher/crm/schedule?limit=500&start=' + iso(a) + '&end=' + iso(b))),
       opt(C.api('/teacher/finance/receipts?status=WAITING&limit=200')),
       opt(C.api('/teacher/crm/students?limit=500')),
-      opt(C.api('/teacher/finance/dashboard'))
+      opt(C.api('/teacher/finance/dashboard')),
+      opt(C.api('/teacher/group/unpaid')),
+      opt(C.api('/teacher/finance/balances'))
     ]).then(function (r) {
-      var bad = r.filter(function (x) { return x.e; });
+      var bad = r.slice(0, 4).filter(function (x) { return x.e; });
+      bal = r[5].v ? (r[5].v.items || {}) : null;
       if (bad.length === 4) throw bad[0].e;
       students = r[2].v ? (r[2].v.items || []) : students;
-      var parts = { lessons: r[0].v ? (r[0].v.items || []) : [], receipts: r[1].v || { items: [] }, dash: r[3].v || null };
+      var parts = { lessons: r[0].v ? (r[0].v.items || []) : [], receipts: r[1].v || { items: [] }, dash: r[3].v || null, groups: r[4].v ? (r[4].v.items || []) : [] };
       hadData = true; paint(parts);
       if (bad.length) root.insertBefore(C.error('Часть данных не загрузилась. ' + errText(bad[0].e) + ' '), root.firstChild).appendChild(C.button('Повторить', 'text', load));
-      // остатки занятий для списка (не блокируют экран)
+      // остатки занятий: одним запросом; если сервер ещё старый — по ученикам, не блокируя экран
+      if (bal) return;
       var need = students.filter(function (u) { return !fin[u.id]; }).slice(0, 60);
       return Promise.all(need.map(function (u) { return C.api('/teacher/finance/student?user_id=' + encodeURIComponent(u.id)).then(function (f) { fin[u.id] = f; }, function () {}); })).then(function () { if (!openUser && paint.last) paint(); });
     }).catch(function (e) {

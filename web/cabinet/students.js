@@ -184,6 +184,7 @@
       main.appendChild(E('h1', 'cab-title', 'Ученики и группы'));
       host = E('div'); main.appendChild(host); document.title = 'Ученики и группы — Аделия'; busyView();
       var params = new URLSearchParams(location.search), group = Number(params.get('group')), lesson = Number(params.get('lesson'));
+      if (params.get('tab') === 'groups') st.tab = 'groups';
       return loadAll().then(function () {
         if (Number.isSafeInteger(group) && group > 0 && groups.some(function (g) { return Number(g.id) === group; })) {
           if (Number.isSafeInteger(lesson) && lesson > 0 && glessons.some(function (l) { return Number(l.id) === lesson && Number(l.group_id) === group; })) {
