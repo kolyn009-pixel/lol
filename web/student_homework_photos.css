@@ -12,3 +12,6 @@
 .hwp-item img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .hwp-del { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: var(--paper); color: var(--ink); font: inherit; font-size: var(--text-ui-size); line-height: 1; cursor: pointer; border-bottom: var(--rule-inner); border-left: var(--rule-inner); }
 @media (max-width: 480px) { .hwp-item { width: calc(33.333% - var(--space-1)); height: auto; aspect-ratio: 1; } }
+
+/* После отправки работы фото только для просмотра */
+.hw-photos-box.hwp-locked .hwp-add, .hw-photos-box.hwp-locked .hwp-del, .hw-photos-box.hwp-locked .hwp-hint { display: none; }

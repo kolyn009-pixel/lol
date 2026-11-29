@@ -39,7 +39,7 @@
     var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Adelia-Cab': '1' }, signal: ctl.signal };
     if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
     return fetch('/api' + path, init).then(function (r) {
-      if (r.headers && r.headers.get('X-Adelia-Cache') === '1') C.offline(true);
+      if (r.headers && r.headers.get('X-Adelia-Cache') === '1') C.offline(true); else if (r.ok && C.isOffline) C.offline(false);
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok) { var e = new Error(j.detail || j.error || 'Не получилось загрузить. Попробуйте ещё раз.'); e.status = r.status; throw e; }
         return j;
@@ -343,11 +343,14 @@
       if (!me || !me.authenticated || !s) { sDel(ME_KEY); location.replace(home); return; }
       if (s.role !== role) { sDel(ME_KEY); location.replace(NEWHOME[s.role] || home); return; }
       sSet(ME_KEY, s);
+      try { localStorage.setItem('adelia:cab-last', JSON.stringify({ role: s.role, id: s.id || s.user_id || null, name: s.name || s.full_name || '' })); } catch (e) {}
       /* Другой аккаунт на этом устройстве: офлайн-кэш прошлого не показываем. */
       var uid = String(s.id || s.user_id || (s.user && s.user.id) || s.name || '');
       try { var was = localStorage.getItem('adelia:cab-uid'); if (was !== uid) { if (was !== null) C.clearApiCache(); localStorage.setItem('adelia:cab-uid', uid); } } catch (e) {}
       if (!built) build(s);
-    }, function (e) { if (e.status === 401) { sDel(ME_KEY); location.replace(C.classic(home)); } else if (!built) showFatal(e); else if (e.status === 0) C.offline(true); });
+    }, function (e) { if (e.status === 401) { sDel(ME_KEY); location.replace(C.classic(home)); } else if (!built && e.status === 0 && lastSession()) { built = true; C.offline(true); build(lastSession()); } else if (!built) showFatal(e); else if (e.status === 0) C.offline(true); });
+    /* Без сети в новой вкладке: последняя сессия этого устройства (имя и роль, без токенов), данные — из офлайн-кэша. */
+    function lastSession() { try { var v = JSON.parse(localStorage.getItem('adelia:cab-last') || 'null'); return v && v.role === role ? v : null; } catch (e) { return null; } }
 
     function showFatal(e) { document.body.innerHTML = ''; var d = el('div', 'cab-main'); d.append(C.error(e.message || 'Не получилось открыть кабинет.', function () { location.reload(); }), C.button('Открыть рабочий кабинет', 'secondary', C.classic(home))); document.body.appendChild(d); }
 
@@ -375,7 +378,7 @@
       var out = el('button', 'cab-link', 'Выйти'); out.type = 'button';
       out.addEventListener('click', function () {
         out.disabled = true;
-        sDel(ME_KEY); sDel(BELL_KEY); sDel('adelia:cab-students'); C.clearApiCache();
+        sDel(ME_KEY); sDel(BELL_KEY); sDel('adelia:cab-students'); C.clearApiCache(); try { localStorage.removeItem('adelia:cab-last'); } catch (e) {}
         C.api('/auth/logout', { method: 'POST', body: {} }).then(function () {
           location.replace(home);
         }, function (e) {

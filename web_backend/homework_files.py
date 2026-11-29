@@ -22,7 +22,29 @@ _REL_RE = re.compile(r'^[a-f0-9]{2}/[a-f0-9]{32}\.(jpg|png|webp|heic)$')
 _HEIC_BRANDS = {b'heic', b'heix', b'heim', b'heis', b'hevc', b'hevx', b'mif1', b'msf1', b'heif'}
 
 
+_SCHEMA_READY = set()
+
+
+def _attempt_still_open(conn, hid, uid, attempt):
+    """Inside the write transaction: nobody has submitted this attempt (or a later one) meanwhile."""
+    return not conn.execute('SELECT 1 FROM homework_submissions WHERE homework_id=? AND user_id=? AND attempt_number>=? LIMIT 1',
+                            (hid, uid, attempt)).fetchone()
+
+
 def ensure_schema():
+    from database import current_db_name
+    try:
+        key = str(current_db_name())
+    except Exception:
+        key = None
+    if key is not None and key in _SCHEMA_READY:
+        return
+    _ensure_schema()
+    if key is not None:
+        _SCHEMA_READY.add(key)
+
+
+def _ensure_schema():
     conn = connect()
     try:
         conn.execute("""
@@ -113,7 +135,7 @@ def descriptor(row):
 
 
 def store(homework_id, user_id, data, original_name=None):
-    """Attach one photo to the open (or pending-review) attempt of the student's own homework."""
+    """Attach one photo to the open (not yet submitted) attempt of the student's own homework."""
     ensure_schema()
     hid, uid = int(homework_id), int(user_id)
     data = bytes(data or b'')
@@ -137,6 +159,8 @@ def store(homework_id, user_id, data, original_name=None):
         conn.execute('BEGIN IMMEDIATE')
         if not conn.execute('SELECT 1 FROM homework WHERE id=? AND user_id=?', (hid, uid)).fetchone():
             raise PermissionError('homework_not_found')
+        if not _attempt_still_open(conn, hid, uid, attempt):
+            raise ValueError('attempt_closed')
         count = conn.execute('SELECT COUNT(*) FROM homework_submission_files WHERE homework_id=? AND user_id=? AND attempt_number=?', (hid, uid, attempt)).fetchone()[0]
         if int(count) >= MAX_FILES_PER_ATTEMPT:
             raise ValueError('too_many_files')
@@ -247,7 +271,7 @@ def student_list(homework_id, user_id):
 
 
 def delete(file_id, user_id):
-    """A student removes own photo, only while that attempt is still open or pending review."""
+    """A student removes own photo, only while that attempt is still open (not yet submitted)."""
     row = get(file_id)
     if not row or int(row['user_id']) != int(user_id):
         raise PermissionError('file_not_found')
@@ -255,9 +279,14 @@ def delete(file_id, user_id):
     if int(row['attempt_number']) != attempt:
         raise ValueError('attempt_closed')
     conn = connect()
+    conn.isolation_level = None
     try:
-        conn.execute('DELETE FROM homework_submission_files WHERE id=?', (int(file_id),))
-        conn.commit()
+        conn.execute('BEGIN IMMEDIATE')
+        if not _attempt_still_open(conn, int(row['homework_id']), int(user_id), attempt):
+            conn.execute('ROLLBACK')
+            raise ValueError('attempt_closed')
+        conn.execute('DELETE FROM homework_submission_files WHERE id=? AND user_id=?', (int(file_id), int(user_id)))
+        conn.execute('COMMIT')
     finally:
         conn.close()
     rel = str(row['path'] or '')

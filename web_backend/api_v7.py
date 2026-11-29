@@ -72,6 +72,7 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
                 body=self._body()
                 if body is None:return self._json(400,{'error':'invalid_json'})
                 return self._json(200,homework_files.delete(int(body.get('file_id')),uid))
+            if not self.headers.get('Content-Length'):return self._json(411,{'error':'length_required'})
             if int(self.headers.get('Content-Length','0') or 0)>homework_files.MAX_BYTES+256*1024:
                 return self._json(413,{'error':'file_too_large','max_bytes':homework_files.MAX_BYTES})
             form=self._multipart();item=form['file'] if form is not None and 'file' in form else None
