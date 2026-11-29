@@ -85,8 +85,19 @@
 
     var s1 = C.section('01', 'Ответы ученика');
     if (latest && latest.student_comment) s1.appendChild(el('p', 'hw-says', 'Ученик: «' + latest.student_comment + '»'));
+    var photoSubs = (d.submissions || []).filter(function (x) { return x.files && x.files.length; });
+    photoSubs.forEach(function (x) {
+      var pw = el('div', 'hw-photos');
+      pw.appendChild(el('p', 'c-label', 'Фото решения · ' + x.files.length + (photoSubs.length > 1 || Number(x.attempt_number) > 1 ? ' · попытка ' + (x.attempt_number || 1) : '')));
+      var row = el('div', 'hw-photos-row');
+      x.files.forEach(function (f, i) {
+        var a = el('a', 'hw-photo'); a.href = f.url; a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Открыть фото ' + (i + 1) + ' в новой вкладке');
+        var im = document.createElement('img'); im.src = f.url; im.alt = 'Фото решения ' + (i + 1); im.loading = 'lazy'; a.appendChild(im); row.appendChild(a);
+      });
+      pw.appendChild(row); s1.appendChild(pw);
+    });
     var groups = d.responses_by_attempt || {}, keys = Object.keys(groups).sort(function (a, b) { return b - a; });
-    if (!keys.length) s1.appendChild(C.empty(latest ? 'Ответов по задачам нет: работа без тестовой части.' : 'Ученик ещё не сдавал эту работу.'));
+    if (!keys.length && !photoSubs.length) s1.appendChild(C.empty(latest ? 'Ответов по задачам нет: работа без тестовой части.' : 'Ученик ещё не сдавал эту работу.'));
     var canReview = latest && String(latest.status).toUpperCase() === 'SUBMITTED';
     keys.forEach(function (k) {
       var g = el('div', 'hw-attempt'); g.appendChild(el('p', 'c-label', 'ПОПЫТКА ' + k));

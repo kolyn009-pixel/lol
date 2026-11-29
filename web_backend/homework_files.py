@@ -77,8 +77,34 @@ def _target_attempt(homework_id, user_id):
     if life.get('can_submit'):
         return int(life.get('next_attempt_number') or 1), True
     if life.get('pending_review'):
-        return int(life.get('latest_attempt') or 1), False
+        # Работа уже у преподавателя: набор фото зафиксирован, менять его нельзя.
+        raise ValueError('attempt_closed')
     raise ValueError(life.get('reason') or 'homework_completed')
+
+
+def strip_metadata(data, mime):
+    """Remove EXIF (including GPS) by re-encoding with Pillow, applying orientation first.
+    Without Pillow (or for HEIC without a decoder) the original bytes are kept; the student
+    cabinet re-encodes photos in the browser before upload, which also drops EXIF."""
+    try:
+        from PIL import Image, ImageOps
+    except Exception:
+        return data, mime
+    fmt = {'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WEBP'}.get(mime)
+    if not fmt:
+        return data, mime
+    try:
+        import io
+        with Image.open(io.BytesIO(data)) as im:
+            im = ImageOps.exif_transpose(im)
+            if fmt == 'JPEG' and im.mode not in ('RGB', 'L'):
+                im = im.convert('RGB')
+            out = io.BytesIO()
+            im.save(out, fmt, **({'quality': 90} if fmt in ('JPEG', 'WEBP') else {}))
+        clean = out.getvalue()
+        return (clean, mime) if clean and len(clean) <= MAX_BYTES else (data, mime)
+    except Exception:
+        return data, mime
 
 
 def descriptor(row):
@@ -98,6 +124,7 @@ def store(homework_id, user_id, data, original_name=None):
     mime = sniff_mime(data)
     if mime not in ALLOWED_MIME:
         raise ValueError('unsupported_file_type')
+    data, mime = strip_metadata(data, mime)
     attempt, _open = _target_attempt(hid, uid)
     root = _root()
     token = uuid.uuid4().hex

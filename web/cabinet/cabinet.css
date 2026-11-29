@@ -338,3 +338,11 @@ body.cab { margin: 0; background: var(--paper); color: var(--ink); font-family: 
 
 /* Нет сети: показаны последние данные */
 .cab-offline { padding: 8px var(--space-2); border-bottom: var(--rule); background: var(--paper); color: var(--ink); font-size: var(--text-label-size); text-align: center; }
+
+/* Фото решения в карточке работы */
+.hw-photos { margin: var(--space-2) 0; }
+.hw-photos-row { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+.hw-photo { display: block; width: 96px; height: 96px; border: var(--rule-inner); background: var(--surface-alt); }
+.hw-photo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hw-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 480px) { .hw-photo { width: calc(33.333% - var(--space-1)); height: auto; aspect-ratio: 1; } }

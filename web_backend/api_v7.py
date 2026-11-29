@@ -58,7 +58,7 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
             row,data=homework_files.read(fid,auth)
             return self._file({'content':data,'filename':row['original_name'] or 'photo','mime_type':row['mime']})
         except (TypeError,ValueError):return self._json(400,{'error':'invalid_request'})
-        except PermissionError as exc:return self._json(404 if str(exc)=='homework_not_found' else 403,{'error':str(exc) or 'forbidden'})
+        except PermissionError as exc:return self._json(404,{'error':'homework_not_found' if str(exc)=='homework_not_found' else 'file_not_found'})
         except FileNotFoundError:return self._json(404,{'error':'file_not_found'})
         except Exception as exc:print('[web-api] homework files GET error:',type(exc).__name__,flush=True);return self._json(500,{'error':'server_error'})
     def _homework_files_post(self,path):

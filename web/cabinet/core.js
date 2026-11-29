@@ -50,7 +50,7 @@
   };
 
   /* ---- офлайн: тот же service worker, что у классического кабинета (см. web/pwa.js) ---- */
-  var SW_URL = '/teacher/teacher-service-worker.js?v=20261129-cab1';
+  var SW_URL = '/teacher/teacher-service-worker.js?v=20261129-cab2';
   C.offline = function (on) {
     C.isOffline = !!on;
     var b = document.querySelector('.cab-offline');
@@ -343,6 +343,9 @@
       if (!me || !me.authenticated || !s) { sDel(ME_KEY); location.replace(home); return; }
       if (s.role !== role) { sDel(ME_KEY); location.replace(NEWHOME[s.role] || home); return; }
       sSet(ME_KEY, s);
+      /* Другой аккаунт на этом устройстве: офлайн-кэш прошлого не показываем. */
+      var uid = String(s.id || s.user_id || (s.user && s.user.id) || s.name || '');
+      try { var was = localStorage.getItem('adelia:cab-uid'); if (was !== uid) { if (was !== null) C.clearApiCache(); localStorage.setItem('adelia:cab-uid', uid); } } catch (e) {}
       if (!built) build(s);
     }, function (e) { if (e.status === 401) { sDel(ME_KEY); location.replace(C.classic(home)); } else if (!built) showFatal(e); else if (e.status === 0) C.offline(true); });
 

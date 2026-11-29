@@ -47,6 +47,18 @@ c=database.connect();c.execute("INSERT INTO homework_submissions(homework_id,use
 det=homework_center.detail(hid);subs=det['submissions']
 check(len(subs)==1 and len(subs[0]['files'])==10,'detail: files on attempt 1')
 check(set(subs[0]['files'][0].keys())=={'id','url','name','mime'} and subs[0]['files'][0]['id']==f1['id'],'detail: file shape id/url/name/mime')
-check(HF.delete(f1['id'],a)['status']=='ok' and HF.get(f1['id']) is None,'delete: own photo while pending review')
-check(expect(PermissionError,None,HF.delete,HF.student_list(hid,a)['current_files'][0]['id'],b),'delete: foreign student rejected')
+check(expect(ValueError,'attempt_closed',HF.delete,f1['id'],a) and HF.get(f1['id']) is not None,'delete: photos are locked while the work is under review')
+check(expect(ValueError,'attempt_closed',HF.store,hid,a,JPEG,'late.jpg'),'upload: rejected while the work is under review')
+check(expect(PermissionError,None,HF.delete,f1['id'],b),'delete: foreign student rejected')
+check(HF.student_list(hid,a)['current_files']==[] and len(HF.student_list(hid,a)['attempts'][0]['files'])==10,'student list: locked attempt still listed')
+try:
+    import io
+    from PIL import Image
+    im=Image.new('RGB',(8,8),(200,10,10));ex=Image.Exif();ex[0x0112]=6;ex[0x8825]={1:'N',2:(55.0,45.0,0.0)}
+    buf=io.BytesIO();im.save(buf,'JPEG',exif=ex.tobytes());raw=buf.getvalue()
+    clean,mime=HF.strip_metadata(raw,'image/jpeg')
+    with Image.open(io.BytesIO(clean)) as out:
+        check(mime=='image/jpeg' and not out.getexif() and out.size==(8,8),'exif: GPS and orientation removed, image rotated upright')
+except ImportError:
+    print('SKIP exif: Pillow not installed')
 print('FAILED' if F else 'OK',F);sys.exit(1 if F else 0)
