@@ -50,19 +50,24 @@
     var r = range(), last = new Date(r.e); last.setDate(last.getDate() - 1);
     rangeEl.textContent = r.m.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) + ' — ' + last.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
     var today = ymd(new Date()), frag = document.createDocumentFragment(), total = 0;
+    /* На телефоне текущая неделя начинается с сегодняшнего дня; прошедшие дни — свёрнуты. */
+    var narrow = window.matchMedia && window.matchMedia('(max-width: 1199px)').matches, pastBox = null, pastN = 0;
+    if (narrow && weekOffset === 0 && ymd(r.m) < today) { pastBox = C.el('details', 'sch-past'); pastBox.appendChild(C.el('summary', '', 'Прошедшие дни недели')); }
     for (var i = 0; i < 7; i++) {
       var d = new Date(r.m); d.setDate(d.getDate() + i); var key = ymd(d);
       var day = C.el('section', 'sch-day' + (key === today ? ' today' : '')); if (key === today) day.setAttribute('aria-current', 'date');
-      var dh = C.el('div', 'sch-dh'); dh.append(C.el('span', '', d.toLocaleDateString('ru-RU', { weekday: 'short' }) + ', ' + d.getDate() + ' ' + d.toLocaleDateString('ru-RU', { month: 'short' })));
+      var dh = C.el('div', 'sch-dh'); dh.append(C.el('span', '', (key === today ? 'Сегодня · ' : '') + d.toLocaleDateString('ru-RU', { weekday: 'short' }) + ', ' + d.getDate() + ' ' + d.toLocaleDateString('ru-RU', { month: 'short' })));
+      if (key >= today) { var plus = C.el('button', 'sch-add', '+'); plus.type = 'button'; plus.setAttribute('aria-label', 'Новый урок на ' + d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })); (function (k) { plus.addEventListener('click', function () { chooseFormat(k); }); })(key); dh.appendChild(plus); }
       day.appendChild(dh);
       var list = [];
       items.forEach(function (l) { if (String(l.start_time).slice(0, 10) === key) list.push({ k: 'lesson', l: l }); });
       groups.forEach(function (g) { if (String(g.start_time).slice(0, 10) === key) list.push({ k: 'group', l: g }); });
       list.sort(function (a, b) { return String(a.l.start_time).localeCompare(String(b.l.start_time)); });
-      if (!list.length) day.appendChild(C.el('p', 'sch-none', 'Занятий нет'));
+      if (!list.length) { day.classList.add('empty'); day.appendChild(C.el('p', 'sch-none', 'Занятий нет')); }
       list.forEach(function (x) { total++; day.appendChild(card(x)); });
-      frag.appendChild(day);
+      if (pastBox && key < today) { pastBox.appendChild(day); pastN += list.length; } else frag.appendChild(day);
     }
+    if (pastBox) { pastBox.firstChild.textContent = 'Прошедшие дни недели' + (pastN ? ' · занятий: ' + pastN : ''); frag.insertBefore(pastBox, frag.firstChild); }
     grid.replaceChildren(frag);
     if (!total) grid.insertBefore(C.empty('На этой неделе занятий нет. Добавьте урок кнопкой «+ Урок».'), grid.firstChild);
     var bell = items.filter(function (l) { return String(l.payment_status || '').toUpperCase() === 'AWAITING_PAYMENT' && !isCancelled(l); }).length; void bell;
@@ -131,11 +136,60 @@
     document.addEventListener('adelia:lesson-payment-changed', function h() { document.removeEventListener('adelia:lesson-payment-changed', h); m.close(); setTimeout(load, 250); });
   }
 
+  /* ---- свободное время: рабочие часы минус занятия этого дня ---- */
+  var hoursP = null;
+  function workingHours() { if (!hoursP) hoursP = C.api('/teacher/working-hours').then(function (d) { return d.items || []; }, function () { hoursP = null; return []; }); return hoursP; }
+  function mins(t) { var m = String(t || '').match(/(\d{2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+  function hm(n) { return p2(Math.floor(n / 60)) + ':' + p2(n % 60); }
+  function freeSlots(day, duration, skipId) {
+    var next = ymd(new Date(parseDay(day).getTime() + 864e5));
+    return Promise.all([workingHours(), C.api('/teacher/crm/schedule?start=' + day + 'T00:00:00&end=' + next + 'T00:00:00&limit=100').catch(function () { return { items: [] }; })]).then(function (a) {
+      var wd = (parseDay(day).getDay() + 6) % 7;
+      var spans = a[0].filter(function (w) { return w.active !== false && Number(w.weekday) === wd; }).map(function (w) { return [mins(w.start_time), mins(w.end_time)]; });
+      var busy = (a[1].items || []).filter(function (l) { return !isCancelled(l) && Number(l.id) !== Number(skipId); }).map(function (l) { var st = mins(String(l.start_time).slice(11)); return [st, st + Number(l.duration_minutes || 60)]; });
+      groups.concat([]).forEach(function (g) { if (String(g.start_time).slice(0, 10) === day && String(g.status || '').toUpperCase() !== 'CANCELLED') busy.push([mins(String(g.start_time).slice(11)), mins(String(g.end_time || '').slice(11)) || mins(String(g.start_time).slice(11)) + 60]); });
+      var nowM = day === ymd(new Date()) ? new Date().getHours() * 60 + new Date().getMinutes() : -1, out = [];
+      spans.forEach(function (sp) {
+        for (var t = Math.ceil(sp[0] / 30) * 30; t + duration <= sp[1]; t += 30) {
+          if (t <= nowM) continue;
+          if (busy.some(function (b) { return t < b[1] && t + duration > b[0]; })) continue;
+          if (out.indexOf(t) < 0) out.push(t);
+        }
+      });
+      return out.sort(function (x, y) { return x - y; }).map(hm);
+    });
+  }
+  /* Под полем даты и времени — кнопки свободного времени в этот день. */
+  function slotPicker(input, durationOf, skipId) {
+    var box = C.el('div', 'sch-slots'); box.setAttribute('aria-live', 'polite');
+    var last = '';
+    function refresh() {
+      var day = String(input.value).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { box.replaceChildren(); return; }
+      var key = day + '|' + durationOf(); if (key === last) return; last = key;
+      box.replaceChildren(C.el('span', 'sch-slots-l', 'Ищу свободное время…'));
+      freeSlots(day, durationOf(), skipId).then(function (list) {
+        if (String(input.value).slice(0, 10) !== day) return;
+        if (!list.length) { box.replaceChildren(C.el('span', 'sch-slots-l', 'В рабочих часах этого дня свободного времени нет.')); return; }
+        var chips = list.slice(0, 16).map(function (t) {
+          var b = C.el('button', 'sch-slot', t); b.type = 'button';
+          b.setAttribute('aria-pressed', String(String(input.value).slice(11, 16) === t));
+          b.addEventListener('click', function () { input.value = day + 'T' + t; [].forEach.call(box.querySelectorAll('.sch-slot'), function (x) { x.setAttribute('aria-pressed', String(x === b)); }); });
+          return b;
+        });
+        box.replaceChildren.apply(box, [C.el('span', 'sch-slots-l', 'Свободно:')].concat(chips));
+      });
+    }
+    input.addEventListener('change', refresh); input.addEventListener('input', refresh);
+    setTimeout(refresh, 0);
+    return { el: box, refresh: function () { last = ''; refresh(); } };
+  }
+
   function reschedulePanel(l, out, m, done, fail) {
     var f = C.el('form', 'sch-form'), lab = C.el('label', '', 'Новое время'), inp = document.createElement('input');
     inp.type = 'datetime-local'; inp.required = true; inp.value = String(l.start_time).slice(0, 16); inp.name = 'desired_start'; lab.appendChild(inp);
     var go = C.button('Перенести', 'primary'); go.type = 'submit';
-    f.append(lab, go); out.replaceChildren(f);
+    var picker = slotPicker(inp, function () { return Number(l.duration_minutes || 60); }, l.id);
+    f.append(lab, picker.el, go); out.replaceChildren(f);
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       if (!inp.value || inp.value === String(l.start_time).slice(0, 16)) { fail(new Error('Выберите новое время.')); return; }
@@ -163,7 +217,7 @@
   function h(x) { return HUMAN[x] || x || ''; }
 
   function createPanel(pre) {
-    pre = (pre && typeof pre === 'object' && !pre.target && pre.user_id) ? pre : null;
+    pre = (pre && typeof pre === 'object' && !pre.target && (pre.user_id || pre.date)) ? pre : null;
     var f = C.el('form', 'sch-form'), out = C.el('div'); out.setAttribute('aria-live', 'polite');
     function field(label, ctrl) { var l = C.el('label', '', label); l.appendChild(ctrl); f.appendChild(l); return ctrl; }
     var stu = document.createElement('select'); stu.name = 'user_id'; stu.required = true; stu.innerHTML = '<option value="">Загружаю учеников…</option>';
@@ -172,10 +226,16 @@
     field('Направление', prog);
     var when = document.createElement('input'); when.type = 'datetime-local'; when.name = 'start_time'; when.required = true;
     var n = new Date(Date.now() + 3600000); n.setMinutes(Math.ceil(n.getMinutes() / 30) * 30, 0, 0); when.value = ymd(n) + 'T' + p2(n.getHours()) + ':' + p2(n.getMinutes());
+    if (pre && pre.date) when.value = pre.date + 'T' + (pre.date === ymd(new Date()) ? when.value.slice(11, 16) : '16:00');
     field('Дата и время', when);
     var dur = document.createElement('select'); dur.name = 'duration_minutes';
     [30, 45, 60, 90, 120].forEach(function (v) { var o = document.createElement('option'); o.value = v; o.textContent = v + ' минут'; if (v === 60) o.selected = true; dur.appendChild(o); });
     field('Длительность', dur);
+    var picker = slotPicker(when, function () { return Number(dur.value) || 60; });
+    f.appendChild(picker.el); dur.addEventListener('change', picker.refresh);
+    var rep = document.createElement('select'); rep.name = 'repeat_weeks';
+    [[1, 'Не повторять'], [4, 'Каждую неделю · 4 недели'], [8, 'Каждую неделю · 8 недель'], [12, 'Каждую неделю · 12 недель'], [16, 'Каждую неделю · 16 недель']].forEach(function (v) { rep.appendChild(new Option(v[1], v[0])); });
+    field('Повтор', rep);
     var pay = document.createElement('select'); pay.name = 'payment_mode';
     [['AWAITING_PAYMENT', 'Оплата до занятия'], ['BALANCE', 'Из баланса ученика'], ['FREE', 'Бесплатное занятие']].forEach(function (v) { var o = document.createElement('option'); o.value = v[0]; o.textContent = v[1]; pay.appendChild(o); });
     field('Оплата', pay);
@@ -185,7 +245,7 @@
     C.api('/teacher/crm/students?limit=500').then(function (d) {
       stu.innerHTML = '<option value="">Выберите ученика</option>';
       (d.items || []).forEach(function (s) { var o = document.createElement('option'); o.value = s.id; o.textContent = s.name || 'Ученик'; stu.appendChild(o); });
-      if (pre) { stu.value = String(pre.user_id); stu.dispatchEvent(new Event('change')); }
+      if (pre && pre.user_id) { stu.value = String(pre.user_id); stu.dispatchEvent(new Event('change')); }
     }, function (e) { stu.innerHTML = '<option value="">—</option>'; fail(e); });
     stu.addEventListener('change', function () {
       programs = []; prog.disabled = true; out.replaceChildren(); if (!stu.value) return;
@@ -204,12 +264,26 @@
       if (!stu.value) { fail(new Error('Выберите ученика.')); return; }
       var b = { user_id: Number(stu.value), start_time: when.value, duration_minutes: Number(dur.value), payment_mode: pay.value };
       if (prog.value) b.program_id = Number(prog.value);
+      var weeks = Math.max(1, Math.min(26, Number(rep.value) || 1));
       go.disabled = true;
-      post('/teacher/lesson/create', b).then(function (r) {
-        m.close(); C.toast(r.already_created ? 'Это занятие уже создано.' : 'Занятие назначено.');
+      /* Повтор — те же запросы создания урока по одному на каждую неделю; занятое время пропускается и называется. */
+      var made = 0, skipped = [], firstErr = null;
+      var starts = []; for (var i = 0; i < weeks; i++) { var d0 = new Date(parseDay(when.value.slice(0, 10)).getTime() + i * 7 * 864e5); starts.push(ymd(d0) + 'T' + when.value.slice(11, 16)); }
+      starts.reduce(function (p, st, i) {
+        return p.then(function () {
+          if (weeks > 1) out.replaceChildren(C.el('p', 'sch-ok', 'Создаю ' + (i + 1) + ' из ' + weeks + '…'));
+          return post('/teacher/lesson/create', Object.assign({}, b, { start_time: st })).then(function () { made++; }, function (er) {
+            if (weeks === 1) throw er;
+            firstErr = firstErr || er; skipped.push(st.slice(8, 10) + '.' + st.slice(5, 7));
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        if (!made && firstErr) throw firstErr;
+        m.close();
+        C.toast(weeks === 1 ? 'Занятие назначено.' : 'Создано занятий: ' + made + (skipped.length ? '. Не получилось: ' + skipped.join(', ') + ' — ' + msg(tr(firstErr)) : ''));
         if (window.__schNoBoot) { if (window.__schAfterCreate) window.__schAfterCreate(); return; }
         return showCreatedWeek(when.value.slice(0, 10));
-      }, function (er) { go.disabled = false; fail(er); });
+      }).catch(function (er) { go.disabled = false; fail(er); });
     });
   }
 
@@ -278,9 +352,10 @@
     });
   }
 
-  function chooseFormat() {
+  function chooseFormat(date) {
+    date = typeof date === 'string' ? date : '';
     C.modal({ title: 'Новый урок', actions: [
-      { text: 'Индивидуально', kind: 'primary', onClick: function () { queueMicrotask(createPanel); } },
+      { text: 'Индивидуально', kind: 'primary', onClick: function () { queueMicrotask(function () { createPanel(date ? { date: date } : null); }); } },
       { text: 'Группа', kind: 'secondary', onClick: function () { queueMicrotask(function () { createGroupPanel(null, showCreatedWeek); }); } },
       { text: 'Отмена', kind: 'text' }
     ] });

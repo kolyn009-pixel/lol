@@ -58,6 +58,32 @@
     catch (e) { return new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', hour12: false }).format(d); }
   };
 
+  /* «Сейчас» в часовом поясе школы в виде YYYY-MM-DDTHH:MM — так же записано время уроков. */
+  C.nowIn = function (tz) {
+    try {
+      var p = {}; new Intl.DateTimeFormat('en-CA', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+      return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
+    } catch (e) { var d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); }
+  };
+  C.minutesBetween = function (a, b) {
+    var x = Date.parse(String(a).slice(0, 16) + ':00Z'), y = Date.parse(String(b).slice(0, 16) + ':00Z');
+    return isNaN(x) || isNaN(y) ? null : Math.round((y - x) / 60000);
+  };
+
+  /* Адрес страницы отражает открытую карточку: «Назад» телефона закрывает её, обновление и ссылка ведут туда же. */
+  var routing = false;
+  C.nav = function (params) {
+    if (routing) return;
+    var q = new URLSearchParams();
+    Object.keys(params || {}).forEach(function (k) { if (params[k] != null && params[k] !== '') q.set(k, params[k]); });
+    var url = location.pathname + (q.toString() ? '?' + q : '');
+    if (url !== location.pathname + location.search) history.pushState({ cab: 1 }, '', url);
+  };
+  C.onRoute = function (fn) {
+    window.addEventListener('popstate', function () { routing = true; try { fn(new URLSearchParams(location.search)); } finally { routing = false; } });
+  };
+
   /* ---- компоненты ---- */
   C.label = function (num, text) { return el('p', 'c-label', (num ? num + ' / ' : '') + String(text).toUpperCase()); };
   C.section = function (num, text) { var s = el('section', 'c-section'); s.appendChild(C.label(num, text)); return s; };
@@ -88,7 +114,7 @@
     if (l.goal) { var g = C.subjectLabel(l.goal); meta.appendChild(el('span', '', g)); }
     var ps = C.payStatus(l.payment_status);
     if (ps) meta.appendChild(el('span', 'c-pay ' + ps.cls, ps.text));
-    info.appendChild(meta); row.appendChild(info);
+    info.appendChild(meta); if (o.extra) info.appendChild(o.extra); row.appendChild(info);
     var act = el('div', 'c-actions');
     (o.actions || []).forEach(function (a) { if (typeof a === 'string') act.insertAdjacentHTML('beforeend', a); else if (a) act.appendChild(a); });
     row.appendChild(act); return row;

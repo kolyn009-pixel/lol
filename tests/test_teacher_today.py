@@ -40,4 +40,13 @@ check(sum(w['lessons_count'] for w in r['week'])==2 and r['counters']['lessons_t
 fresh();r=T.today(1);rc=[a for a in r['attention'] if a['kind']=='receipt'][0]
 check(rc['count']==1 and len(rc['items'])==1 and rc['items'][0]['title']=='Ivan','WAITING receipt -> attention count 1')
 import time;n1=T.today(1);check(T.today(1) is n1,'cache hit')
+c=database.connect()
+from datetime import date,timedelta
+prev=(date.fromisoformat(day)-timedelta(days=7)).isoformat()
+c.execute("INSERT INTO lessons(duration_minutes,user_id,study_goal,subject,start_time,end_time,price,payment_status,lesson_status,created_at,tutor_comment) VALUES(60,?,'SCHOOL','PHYSICS',?,?,1000,'PAID','COMPLETED',?,'Разобрали законы Ньютона')",(u,prev+'T15:00:00',prev+'T16:00:00',prev))
+c.execute("INSERT INTO homework(user_id,study_goal,subject,title,status,assigned_at,deadline,created_at) VALUES(?,'SCHOOL','PHYSICS','Задачи 1–5','SUBMITTED',?,?,?)",(u,prev,day,prev))
+c.commit();c.close()
+fresh();r=T.today(1);i=[x for x in r['lessons'] if x['kind']=='lesson'][0];ctx=i.get('context') or {}
+check(ctx.get('last_comment')=='Разобрали законы Ньютона' and ctx.get('homework',{}).get('status')=='SUBMITTED' and ctx.get('debt')==1000,'context: last comment, homework, debt: %s'%ctx)
+g=[x for x in r['lessons'] if x['kind']=='group_lesson'][0];check('context' not in g,'group lesson has no individual context')
 print('FAILED' if F else 'OK',F);sys.exit(1 if F else 0)

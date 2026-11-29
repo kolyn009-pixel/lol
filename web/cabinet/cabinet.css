@@ -271,3 +271,42 @@ body.cab { margin: 0; background: var(--paper); color: var(--ink); font-family: 
 
 /* Уведомление об оплате не прячется под нижним меню телефона */
 .cab .lp-toast { bottom: 80px; }
+
+/* Телефон: открытый диалог занимает весь экран, поле ввода и «Отправить» всегда видны */
+@media (max-width: 959px) {
+  body.cab:has(.msg-shell.has-active) .cab-tabs { display: none; }
+  body.cab:has(.msg-shell.has-active) .msg-main > .cab-title { display: none; }
+  .cab-main.msg-main:has(.msg-shell.has-active) { padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .msg-shell.has-active { border-top: 0; margin-top: 0; }
+  .msg-shell.has-active .msg-thread { height: calc(100dvh - 78px - env(safe-area-inset-bottom)); }
+  .msg-shell.has-active .msg-hist { flex: 1 1 auto; height: auto; min-height: 0; }
+  .msg-shell.has-active .msg-ta { min-height: 44px; resize: none; }
+  .msg-shell.has-active .msg-form { padding-bottom: var(--space-1); background: var(--paper); }
+}
+
+/* «Сегодня»: ближайший урок и контекст */
+.c-when { margin: var(--space-1) 0 0; font-size: var(--text-label-size); font-weight: var(--text-label-weight); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.c-ctx { margin-top: var(--space-1); padding-left: var(--space-1); border-left: 2px solid var(--rule-soft); color: var(--ink-muted); font-size: var(--text-label-size); }
+.c-ctx p { margin: 2px 0; }
+.c-ctx a { color: var(--ink); }
+.c-ctx-due { color: var(--warning); }
+.c-past > summary { cursor: pointer; list-style: none; min-height: 44px; display: flex; align-items: center; }
+.c-past > summary::-webkit-details-marker { display: none; }
+.c-past > summary::after { content: " ↓"; margin-left: 6px; }
+.c-past[open] > summary::after { content: " ↑"; }
+.c-past .c-lesson { opacity: .75; }
+
+/* Расписание на телефоне: прошедшие дни свёрнуты, пустые дни компактные */
+.sch-past > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--ink-subtle); font-size: var(--text-label-size); border-top: var(--rule-inner); }
+@media (max-width: 1199px) {
+  .sch-day.empty { display: flex; align-items: baseline; gap: var(--space-2); padding-top: var(--space-1); padding-bottom: var(--space-1); }
+  .sch-day.empty .sch-none { margin: 0; }
+}
+
+/* Свободные окна при создании и переносе урока */
+.sch-slots { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-1) 0; }
+.sch-slots-l { width: 100%; font-size: var(--text-label-size); color: var(--ink-subtle); }
+.sch-slot { min-height: 36px; padding: 4px 10px; font: inherit; border: 1px solid var(--rule-soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); cursor: pointer; }
+.sch-slot[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.sch-add { min-width: 36px; min-height: 36px; margin-left: auto; padding: 0 8px; font: inherit; border: 1px solid var(--rule-soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); cursor: pointer; }
+.sch-add:hover, .sch-slot:hover { border-color: var(--ink); }

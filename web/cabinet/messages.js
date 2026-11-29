@@ -57,7 +57,7 @@
     var x = st.active; threadBox.replaceChildren();
     if (!x) { threadBox.appendChild(C.empty('Выберите диалог слева.')); return; }
     var head = el('div', 'msg-head'), back = el('button', 'msg-back', '←'); back.type = 'button'; back.setAttribute('aria-label', 'К списку диалогов');
-    back.addEventListener('click', function () { saveDraft(); st.active = null; shell.classList.remove('has-active'); buildThread(); paintList(); });
+    back.addEventListener('click', closeConv);
     var t = el('div'); t.appendChild(el('b', 'msg-head-n', x.name || '')); t.appendChild(el('small', '', isParent(x) ? 'Родитель' + (x.student_name ? ' · ' + x.student_name : '') : 'Ученик'));
     head.append(back, t); threadBox.appendChild(head);
     histBox = el('div', 'msg-hist'); histBox.setAttribute('role', 'log'); histBox.setAttribute('aria-live', 'polite'); histBox.tabIndex = 0;
@@ -74,12 +74,13 @@
     form.append(ta, row, stateEl); form.addEventListener('submit', function (e) { e.preventDefault(); send(); });
     threadBox.appendChild(form); paintHist(true);
   }
+  function closeConv() { saveDraft(); C.nav({}); st.active = null; shell.classList.remove('has-active'); buildThread(); paintList(); }
   function saveDraft() { if (st.active && ta) st.drafts[st.active.id] = { text: ta.value, file: st.file }; }
 
   function loadHist(id) { return C.api('/teacher/messages/history?conversation_id=' + encodeURIComponent(id) + '&limit=200').then(function (d) { return d.items || []; }); }
   function openConv(id) {
     saveDraft(); var x = st.items.filter(function (i) { return i.id === id; })[0]; if (!x) return;
-    st.active = x; st.hist = []; shell.classList.add('has-active'); buildThread(); paintList();
+    C.nav({ c: id }); st.active = x; st.hist = []; shell.classList.add('has-active'); buildThread(); paintList();
     loadHist(id).then(function (h) { if (!st.active || st.active.id !== id) return; st.hist = h; paintHist(true); ack(); },
       function (e) { if (stateEl) stateEl.textContent = 'Не удалось открыть диалог: ' + err(e); });
   }
@@ -164,7 +165,15 @@
       document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
       return C.api('/teacher/messages?limit=200').then(function (d) {
         st.items = d.items || []; paintList();
-        return Promise.resolve(openStudent()).then(function () { timer = setInterval(poll, 15000); });
+        C.onRoute(function (params) {
+          var c = Number(params.get('c'));
+          if (Number.isSafeInteger(c) && c > 0 && st.items.some(function (i) { return Number(i.id) === c; })) openConv(st.items.find(function (i) { return Number(i.id) === c; }).id);
+          else if (st.active) closeConv();
+        });
+        var c0 = Number(new URLSearchParams(location.search).get('c'));
+        var first = st.items.find(function (i) { return Number(i.id) === c0; });
+        if (first) openConv(first.id);
+        return Promise.resolve(first ? null : openStudent()).then(function () { timer = setInterval(poll, 15000); });
       }, function (e) { if (e.status === 401) { location.replace(C.classic('/app/teacher.html')); return; } shell.replaceChildren(C.error(err(e), function () { location.reload(); })); });
     }
   });

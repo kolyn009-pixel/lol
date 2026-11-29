@@ -7,7 +7,7 @@
   var TYPE = { INTERACTIVE: 'Интерактивное', EXTERNAL: 'Решу ЕГЭ/ОГЭ' };
   var TABS = [['review', 'На проверке'], ['assigned', 'Выданные'], ['done', 'Проверенные']];
   var MON = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-  var root, items = [], tab = 'review', loaded = false, loading = false;
+  var root, items = [], tab = 'review', loaded = false, loading = false, savers = [];
 
   function dt(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); return m ? Number(m[3]) + ' ' + MON[Number(m[2]) - 1] + (m[4] ? ', ' + m[4] + ':' + m[5] : '') : '—'; }
   function err(e) { var m = e && e.message || ''; return m === 'homework_not_found' ? 'Работа не найдена.' : /^[a-z_]+$/.test(m) ? 'Не получилось. Обновите страницу и повторите.' : m || 'Не получилось. Попробуйте ещё раз.'; }
@@ -25,7 +25,7 @@
     TABS.forEach(function (t) {
       var n = items.filter(function (h) { return inTab(h, t[0]); }).length;
       var b = el('button', 'hw-tab', t[1] + ' · ' + n); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === t[0]));
-      b.addEventListener('click', function () { tab = t[0]; paint(); }); tabs.appendChild(b);
+      b.addEventListener('click', function () { tab = t[0]; C.nav(tab === 'review' ? {} : { tab: tab }); paint(); }); tabs.appendChild(b);
     });
     bar.appendChild(tabs); bar.appendChild(C.button('＋ Задать ДЗ', 'primary', C.legacy('teacher', 'homework'))); f.appendChild(bar);
     var s = C.section(String(TABS.map(function (t) { return t[0]; }).indexOf(tab) + 1).padStart(2, '0'), TABS.filter(function (t) { return t[0] === tab; })[0][1]);
@@ -50,12 +50,13 @@
 
   /* ---- карточка ---- */
   function openDetail(id) {
-    root.replaceChildren(el('div', 'c-skel'));
+    C.nav({ id: id }); root.replaceChildren(el('div', 'c-skel'));
     C.api('/teacher/homework-center/detail?id=' + encodeURIComponent(id)).then(function (d) { root.replaceChildren(card(d, id)); scrollTo(0, 0); },
       function (e) { root.replaceChildren(backBtn(), C.error(err(e), function () { openDetail(id); })); });
   }
-  function backBtn() { return C.button('← Все работы', 'text', function () { paint(); load(true); }); }
+  function backBtn() { return C.button('← Все работы', 'text', function () { C.nav(tab === 'review' ? {} : { tab: tab }); paint(); load(true); }); }
   function card(d, id) {
+    savers = [];
     var h = d.homework, w = el('div'), latest = (d.submissions || [])[0];
     w.appendChild(backBtn());
     w.appendChild(el('h2', 'hw-h', h.title || 'Домашнее задание'));
@@ -91,8 +92,16 @@
       var act = el('div', 'c-actions');
       var fin = function (result, label) {
         var all = act.querySelectorAll('button'); [].forEach.call(all, function (b) { b.disabled = true; }); out.replaceChildren();
-        C.api('/teacher/homework-center/finalize', { method: 'POST', body: { homework_id: Number(id), user_id: Number(h.user_id), attempt_number: Number(latest.attempt_number || 1), result: result, comment: ta.value } }).then(function (r) {
-          C.toast(label + (r && r.total_points ? ' · ' + r.earned_points + '/' + r.total_points + ' баллов' : '')); openDetail(id);
+        savers.reduce(function (p, f) { return p.then(f); }, Promise.resolve()).then(function () {
+          return C.api('/teacher/homework-center/finalize', { method: 'POST', body: { homework_id: Number(id), user_id: Number(h.user_id), attempt_number: Number(latest.attempt_number || 1), result: result, comment: ta.value } });
+        }).then(function (r) {
+          var text = label + (r && r.total_points ? ' · ' + r.earned_points + '/' + r.total_points + ' баллов' : '');
+          return load(true).then(function () {
+            /* Сразу следующая работа на проверку — без возврата к списку. */
+            var next = items.filter(function (x) { return inTab(x, 'review') && Number(x.id) !== Number(id); })[0];
+            if (next) { C.toast(text + '. Открываю следующую.'); openDetail(next.id); }
+            else { C.toast(text + '. Все работы проверены.'); tab = 'review'; C.nav({}); paint(); }
+          });
         }, function (e) { [].forEach.call(all, function (b) { b.disabled = false; }); out.replaceChildren(C.error(err(e))); });
       };
       act.appendChild(C.button('Проверено', 'primary', function () { fin('ACCEPTED', 'Работа принята'); }));
@@ -116,13 +125,15 @@
     var pl = el('label', 'hw-pts', 'Баллы '), pi = el('input'); pi.type = 'number'; pi.min = 0; pi.max = max; pi.step = 0.5; pi.value = points != null ? points : ''; pl.appendChild(pi); row.appendChild(pl); b.appendChild(row);
     var ta = el('textarea', 'hw-ta'); ta.placeholder = 'Комментарий к задаче'; ta.value = r.teacher_comment || ''; ta.setAttribute('aria-label', 'Комментарий к задаче'); b.appendChild(ta);
     var o = el('span', 'hw-state'); o.setAttribute('aria-live', 'polite');
-    var sv = C.button('Сохранить разбор', 'secondary', function () {
-      sv.disabled = true; o.textContent = '';
-      C.api('/teacher/homework-center/task-feedback', { method: 'POST', body: { homework_id: Number(id), task_id: Number(r.task_id), user_id: Number(h.user_id), attempt_number: Number(attempt), comment: ta.value, is_correct: v === null ? null : v === '1', points_awarded: pi.value } })
-        .then(function (res) { o.textContent = 'Сохранено' + (res.result && res.result.score_percent != null ? ' · итог ' + Math.round(Number(res.result.score_percent)) + '%' : ''); }, function (e) { o.textContent = err(e); o.className = 'hw-state hw-due'; })
-        .then(function () { sv.disabled = false; });
+    var start = JSON.stringify([v, String(pi.value), ta.value]);
+    /* Разбор задачи сохраняется вместе с итогом работы — одной кнопкой «Проверено» или «На доработку». */
+    savers.push(function () {
+      if (JSON.stringify([v, String(pi.value), ta.value]) === start) return Promise.resolve();
+      o.textContent = 'Сохраняю…'; o.className = 'hw-state';
+      return C.api('/teacher/homework-center/task-feedback', { method: 'POST', body: { homework_id: Number(id), task_id: Number(r.task_id), user_id: Number(h.user_id), attempt_number: Number(attempt), comment: ta.value, is_correct: v === null ? null : v === '1', points_awarded: pi.value } })
+        .then(function () { o.textContent = 'Сохранено'; }, function (e) { o.textContent = err(e); o.className = 'hw-state hw-due'; throw e; });
     });
-    var f = el('div', 'c-actions'); f.append(sv, o); b.appendChild(f); return b;
+    b.appendChild(o); return b;
   }
 
   function load(quiet) {
@@ -136,7 +147,14 @@
     render: function (main) {
       main.append(el('h1', 'cab-title', 'Работы'), el('p', 'cab-sub', 'Сданное ждёт проверки, выданное ждёт учеников.'));
       root = el('div'); root.setAttribute('aria-live', 'polite'); for (var i = 0; i < 3; i++) root.appendChild(el('div', 'c-skel'));
-      main.appendChild(root); document.title = 'Работы — Аделия'; return load();
+      main.appendChild(root); document.title = 'Работы — Аделия';
+      function route(params) {
+        var t = params.get('tab'); tab = TABS.some(function (x) { return x[0] === t; }) ? t : 'review';
+        var id = Number(params.get('id'));
+        if (Number.isSafeInteger(id) && id > 0) openDetail(id); else if (loaded) paint();
+      }
+      C.onRoute(route);
+      return load().then(function () { route(new URLSearchParams(location.search)); });
     }
   });
 })();

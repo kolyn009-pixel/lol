@@ -72,13 +72,23 @@
   }
 
   function back(fn) { var b = C.button('← К списку', 'text', fn); b.classList.add('stu-back'); return b; }
-  function showList() { host.replaceChildren(); drawMain(); }
+  function showList() { C.nav(st.tab === 'groups' ? { tab: 'groups' } : {}); host.replaceChildren(); drawMain(); }
+  function route(params) {
+    var sid = Number(params.get('id')), group = Number(params.get('group')), lesson = Number(params.get('lesson'));
+    if (params.get('tab') === 'groups') st.tab = 'groups';
+    if (Number.isSafeInteger(sid) && sid > 0) return openStudent(sid);
+    if (Number.isSafeInteger(group) && group > 0 && groups.some(function (g) { return Number(g.id) === group; })) {
+      if (Number.isSafeInteger(lesson) && lesson > 0 && glessons.some(function (l) { return Number(l.id) === lesson && Number(l.group_id) === group; })) return openLesson(lesson, group);
+      return openGroup(group);
+    }
+    host.replaceChildren(); drawMain();
+  }
   function busyView() { host.replaceChildren(E('div', 'c-skel'), E('div', 'c-skel')); }
 
   /* ---------- карточка ученика ---------- */
   var FIELDS = [['grade', 'Класс', 'number'], ['study_goal', 'Цель обучения'], ['main_subject', 'Основной предмет'], ['phone', 'Телефон'], ['parent_name', 'Родитель'], ['parent_phone', 'Телефон родителя']];
   function openStudent(id) {
-    busyView();
+    C.nav({ id: id }); busyView();
     api('/teacher/crm/student?id=' + encodeURIComponent(id)).then(function (d) {
       var s = d.student || {}, stt = d.stats || {}, v = document.createDocumentFragment();
       v.appendChild(back(showList)); v.appendChild(E('h2', 'cab-title', s.name || 'Ученик'));
@@ -114,7 +124,7 @@
 
   /* ---------- карточка группы ---------- */
   function openGroup(id) {
-    busyView();
+    C.nav({ group: id }); busyView();
     api('/teacher/group/settings?id=' + encodeURIComponent(id)).then(function (d) {
       var g = d.group || {}, v = document.createDocumentFragment(), members = g.members || [], slots = g.slots || [];
       v.appendChild(back(showList)); v.appendChild(E('h2', 'cab-title', g.name || 'Группа'));
@@ -158,7 +168,7 @@
   }
 
   function openLesson(lid, gid) {
-    busyView();
+    C.nav({ group: gid, lesson: lid }); busyView();
     api('/teacher/group-lesson?id=' + encodeURIComponent(lid)).then(function (d) {
       var l = d.lesson || {}, v = document.createDocumentFragment(), out = E('div'); out.setAttribute('aria-live', 'polite');
       v.appendChild(back(function () { openGroup(gid); })); v.appendChild(E('h2', 'cab-title', dt(l.start_time)));
@@ -183,14 +193,9 @@
     render: function (main) {
       main.appendChild(E('h1', 'cab-title', 'Ученики и группы'));
       host = E('div'); main.appendChild(host); document.title = 'Ученики и группы — Аделия'; busyView();
-      var params = new URLSearchParams(location.search), group = Number(params.get('group')), lesson = Number(params.get('lesson'));
-      if (params.get('tab') === 'groups') st.tab = 'groups';
+      C.onRoute(route);
       return loadAll().then(function () {
-        if (Number.isSafeInteger(group) && group > 0 && groups.some(function (g) { return Number(g.id) === group; })) {
-          if (Number.isSafeInteger(lesson) && lesson > 0 && glessons.some(function (l) { return Number(l.id) === lesson && Number(l.group_id) === group; })) {
-            openLesson(lesson, group);
-          } else openGroup(group);
-        } else drawMain();
+        route(new URLSearchParams(location.search));
       }, function (e) { host.replaceChildren(C.error(msg(e), function () { location.reload(); })); });
     }
   });

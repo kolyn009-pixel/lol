@@ -36,21 +36,77 @@
     catch (e) { delete o.timeZone; return new Intl.DateTimeFormat('ru-RU', o).format(new Date()); }
   }
 
-  function lessonsSection(d) {
-    var s = C.section('01', 'Уроки дня');
-    var list = d.lessons || [];
-    if (!list.length) { s.appendChild(C.empty('На сегодня занятий нет. Хороший день, чтобы проверить работы или написать ученикам.')); return s; }
+  var HW = { ASSIGNED: 'выдано, ещё не сдано', SUBMITTED: 'сдано, ждёт проверки', UNDER_REVIEW: 'на проверке', REVISION: 'на доработке', REVIEWED: 'проверено', COMPLETED: 'проверено' };
+  var MON = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+  function shortDay(s) { var m = String(s || '').match(/^\d{4}-(\d{2})-(\d{2})/); return m ? Number(m[2]) + ' ' + MON[Number(m[1]) - 1] : ''; }
+  function rub(n) { return Number(n || 0).toLocaleString('ru-RU') + ' ₽'; }
+
+  /* Что было в прошлый раз: комментарий к уроку, последняя домашка, долг. */
+  function contextBox(l) {
+    var c = l.context; if (!c) return null;
+    var box = C.el('div', 'c-ctx'), any = false;
+    if (c.last_comment) { box.appendChild(C.el('p', '', 'Прошлый раз' + (c.last_lesson_at ? ' (' + shortDay(c.last_lesson_at) + ')' : '') + ': ' + c.last_comment)); any = true; }
+    else if (c.last_lesson_at) { box.appendChild(C.el('p', '', 'Прошлый урок ' + shortDay(c.last_lesson_at) + ', без комментария.')); any = true; }
+    else { box.appendChild(C.el('p', '', 'Первый урок с этим учеником.')); any = true; }
+    if (c.homework) {
+      var hw = C.el('p'), st = String(c.homework.status || '').toUpperCase();
+      hw.appendChild(document.createTextNode('ДЗ «' + c.homework.title + '»: ' + (HW[st] || 'без статуса')));
+      if (st === 'SUBMITTED' || st === 'UNDER_REVIEW') { hw.appendChild(document.createTextNode(' · ')); var a = C.el('a', '', 'проверить'); a.href = CAB + 'homework.html?id=' + encodeURIComponent(c.homework.id); hw.appendChild(a); }
+      box.appendChild(hw); any = true;
+    }
+    if (Number(c.debt) > 0) { box.appendChild(C.el('p', 'c-ctx-due', 'Ждём оплату: ' + rub(c.debt))); any = true; }
+    return any ? box : null;
+  }
+
+  function lessonNode(l, d, opts) {
+    var acts = C.flowButtons(l);
+    if (l.kind === 'lesson' && window.AdeliaLessonPayment) {
+      var x = Object.assign({}, l, { name: l.student_name || l.group_title, start_time: l.start_at });
+      acts.push(window.AdeliaLessonPayment.buttons(x));
+    }
+    var query = new URLSearchParams({ date: String(l.start_at || '').slice(0, 10), id: l.id, kind: l.kind });
+    acts.push(C.button('Подробнее', 'text', CAB + 'schedule.html?' + query));
+    return C.lessonRow(l, { tz: d.tz, actions: acts, extra: opts && opts.context ? contextBox(l) : null });
+  }
+
+  function whenLabel(l, now) {
+    var st = C.lessonState(l);
+    if (st === 'live') return 'Идёт сейчас';
+    var m = C.minutesBetween(now, l.start_at); if (m == null) return '';
+    if (m <= 0) { var end = C.minutesBetween(now, l.end_at); return end != null && end > 0 ? 'Должен идти сейчас' : 'Время прошло'; }
+    if (m < 60) return 'Через ' + m + ' мин';
+    var h = Math.floor(m / 60), r = m % 60; return 'Через ' + h + ' ч' + (r ? ' ' + r + ' мин' : '');
+  }
+
+  /* 01 Сейчас / Следующий, 02 Дальше сегодня, прошедшие — свёрнуты. */
+  function lessonsSections(d) {
+    var list = d.lessons || [], now = C.nowIn(d.tz), out = [];
+    if (!list.length) { var e = C.section('01', 'Уроки дня'); e.appendChild(C.empty('На сегодня занятий нет. Хороший день, чтобы проверить работы или написать ученикам.')); return [e]; }
+    var live = [], next = [], past = [];
     list.forEach(function (l) {
-      var acts = C.flowButtons(l);
-      if (l.kind === 'lesson' && window.AdeliaLessonPayment) {
-        var x = Object.assign({}, l, { name: l.student_name || l.group_title, start_time: l.start_at });
-        acts.push(window.AdeliaLessonPayment.buttons(x));
-      }
-      var query = new URLSearchParams({ date: String(l.start_at || '').slice(0, 10), id: l.id, kind: l.kind });
-      acts.push(C.button('Подробнее', 'text', CAB + 'schedule.html?' + query));
-      s.appendChild(C.lessonRow(l, { tz: d.tz, actions: acts }));
+      var st = C.lessonState(l);
+      if (st === 'live') live.push(l);
+      else if (st === 'done' || String(l.end_at || l.start_at) <= now) past.push(l);
+      else next.push(l);
     });
-    return s;
+    var focus = live.length ? live : next.slice(0, 1), rest = live.length ? next : next.slice(1);
+    if (focus.length) {
+      var s1 = C.section('01', live.length ? 'Сейчас' : 'Следующий урок'); s1.classList.add('c-focus');
+      focus.forEach(function (l) { s1.appendChild(C.el('p', 'c-when', whenLabel(l, now))); s1.appendChild(lessonNode(l, d, { context: true })); });
+      out.push(s1);
+    }
+    if (rest.length) {
+      var s2 = C.section(focus.length ? '02' : '01', 'Дальше сегодня');
+      rest.forEach(function (l) { s2.appendChild(lessonNode(l, d, { context: true })); });
+      out.push(s2);
+    }
+    if (past.length) {
+      var det = C.el('details', 'c-section c-past'), sm = C.el('summary', 'c-label', 'ПРОШЛИ СЕГОДНЯ · ' + past.length);
+      det.appendChild(sm); past.forEach(function (l) { det.appendChild(lessonNode(l, d)); });
+      if (!focus.length && !rest.length) { det.open = true; var done = C.section('01', 'Уроки дня'); done.appendChild(C.empty('Все уроки на сегодня прошли.')); out.push(done); }
+      out.push(det);
+    }
+    return out;
   }
 
   function attentionSection(d) {
@@ -78,7 +134,12 @@
 
   function paint(d) {
     var frag = document.createDocumentFragment();
-    frag.append(lessonsSection(d), attentionSection(d), weekSection(d));
+    frag.append.apply(frag, lessonsSections(d).concat([attentionSection(d), weekSection(d)]));
+    var k = 0;
+    [].forEach.call(frag.children, function (sec) {
+      var lab = sec.tagName === 'SECTION' && sec.querySelector(':scope > .c-label'); if (!lab) return;
+      k++; lab.textContent = lab.textContent.replace(/^\d+ \/ /, (k < 10 ? '0' : '') + k + ' / ');
+    });
     body.replaceChildren(frag);
     if (sub) sub.textContent = dayTitle(d.tz);
     var n = (d.attention || []).reduce(function (t, x) { return t + (Number(x.count) || 0); }, 0);
