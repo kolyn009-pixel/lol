@@ -24,6 +24,43 @@
     ['Моё обучение', '/app/self-study.html'],
     ['Документы сайта', '/app/legal-admin.html']
   ];
+  /* Уведомления: тот же service worker и те же /api/push/*, что в классическом кабинете (web/pwa.js). */
+  function notifyRow(main) {
+    var row = C.el('div', 'c-attn'), txt = C.el('span', 'c-attn-t', 'Уведомления'), note = C.el('small', '', ''), btn = C.el('button', 'cab-link', '');
+    btn.type = 'button'; txt.appendChild(note); row.append(txt, btn); main.appendChild(row);
+    var pwa = document.createElement('script'); pwa.src = '/app/pwa.js?v=20261129-cab1'; document.head.appendChild(pwa);
+    var supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !(window.adeliaDesktop && window.adeliaDesktop.desktop);
+    function sub() {
+      return navigator.serviceWorker.getRegistration('/teacher/').then(function (r) { return r ? r.pushManager.getSubscription() : null; }).catch(function () { return null; });
+    }
+    function paint() {
+      if (!supported) { note.textContent = 'Это устройство уведомления не поддерживает.'; btn.hidden = true; return; }
+      if (Notification.permission === 'denied') { note.textContent = 'Запрещены в настройках браузера.'; btn.hidden = true; return; }
+      sub().then(function (s) {
+        btn.hidden = false; btn.disabled = false; btn.dataset.on = s && Notification.permission === 'granted' ? '1' : '';
+        note.textContent = btn.dataset.on ? 'Включены на этом устройстве.' : 'Выключены на этом устройстве.';
+        btn.textContent = btn.dataset.on ? 'Выключить' : 'Включить';
+      });
+    }
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      if (btn.dataset.on) {
+        sub().then(function (s) {
+          if (!s) return;
+          var ep = s.endpoint;
+          return s.unsubscribe().then(function () { return C.api('/push/unsubscribe', { method: 'POST', body: { endpoint: ep } }); });
+        }).then(paint, function () { C.toast('Не получилось выключить. Попробуйте ещё раз.'); paint(); });
+        return;
+      }
+      if (!window.AdeliaPWA) { C.toast('Ещё загружается, нажмите через секунду.'); paint(); return; }
+      window.AdeliaPWA.requestNotifications().then(function (r) {
+        if (r && r.status === 'install_required') C.toast('На iPhone сначала добавьте Аделию на экран «Домой».');
+        else if (r && r.status !== 'subscribed') C.toast('Не получилось включить уведомления.');
+        paint();
+      }, function () { C.toast('Не получилось включить уведомления.'); paint(); });
+    });
+    paint();
+  }
   C.boot({
     role: 'teacher', menu: C.TEACHER_MENU, active: more ? 'more' : 'materials',
     render: function (main) {
@@ -36,6 +73,7 @@
         row.append(C.el('span', 'c-attn-t', link[0]), C.el('span', '', '→'));
         main.appendChild(row);
       });
+      notifyRow(main);
     }
   });
 })();

@@ -68,7 +68,15 @@ def detail(homework_id):
     by_attempt={}
     for r in responses:
         by_attempt.setdefault(int(r['attempt_number'] or 1),[]).append(dict(r))
-    return {'homework':dict(h),'submissions':[dict(x) for x in subs],'reviews':[dict(x) for x in reviews],'tasks':[dict(x) for x in tasks],'materials':[dict(x) for x in mats],'attachments':web_descriptors(hid),'auto_results':[dict(x) for x in autos],'auto_result':dict(autos[0]) if autos else None,'responses_by_attempt':by_attempt,'external':dict(ext) if ext else None,'student_preview':preview}
+    try:
+        from web_backend.homework_files import files_by_attempt
+        photos=files_by_attempt(hid,int(h['user_id']))
+    except Exception as exc:
+        print('[homework-center] submission files error:',type(exc).__name__,flush=True);photos={}
+    submissions=[]
+    for x in subs:
+        item=dict(x);item['files']=[{k:f[k] for k in ('id','url','name','mime')} for f in photos.get(int(item.get('attempt_number') or 1),[])];submissions.append(item)
+    return {'homework':dict(h),'submissions':submissions,'reviews':[dict(x) for x in reviews],'tasks':[dict(x) for x in tasks],'materials':[dict(x) for x in mats],'attachments':web_descriptors(hid),'auto_results':[dict(x) for x in autos],'auto_result':dict(autos[0]) if autos else None,'responses_by_attempt':by_attempt,'external':dict(ext) if ext else None,'student_preview':preview}
 
 
 def update_homework(homework_id,title=None,description=None,deadline=None,status=None):

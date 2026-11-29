@@ -36,9 +36,10 @@
   C.api = function (path, opts) {
     opts = opts || {};
     var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 12000);
-    var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal };
+    var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Adelia-Cab': '1' }, signal: ctl.signal };
     if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
     return fetch('/api' + path, init).then(function (r) {
+      if (r.headers && r.headers.get('X-Adelia-Cache') === '1') C.offline(true);
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok) { var e = new Error(j.detail || j.error || 'Не получилось загрузить. Попробуйте ещё раз.'); e.status = r.status; throw e; }
         return j;
@@ -46,6 +47,29 @@
     }, function (err) {
       var e = new Error(err && err.name === 'AbortError' ? 'Сервер долго отвечает. Попробуйте ещё раз.' : 'Нет связи с сервером.'); e.status = 0; throw e;
     }).then(function (v) { clearTimeout(t); return v; }, function (e) { clearTimeout(t); throw e; });
+  };
+
+  /* ---- офлайн: тот же service worker, что у классического кабинета (см. web/pwa.js) ---- */
+  var SW_URL = '/teacher/teacher-service-worker.js?v=20261129-cab1';
+  C.offline = function (on) {
+    C.isOffline = !!on;
+    var b = document.querySelector('.cab-offline');
+    if (!on) { if (b) b.remove(); return; }
+    if (b) return;
+    b = el('div', 'cab-offline', 'Нет сети, показаны последние данные'); b.setAttribute('role', 'status');
+    document.body.insertBefore(b, document.body.firstChild);
+  };
+  window.addEventListener('online', function () { C.offline(false); });
+  if (C.teacherScope && 'serviceWorker' in navigator && !(window.adeliaDesktop && window.adeliaDesktop.desktop)) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register(SW_URL, { scope: '/teacher/', updateViaCache: 'none' }).catch(function () {});
+    });
+  }
+  C.clearApiCache = function () {
+    if (!('serviceWorker' in navigator)) return;
+    var m = { type: 'CLEAR_API_CACHE' };
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(m);
+    navigator.serviceWorker.getRegistration('/teacher/').then(function (r) { if (r && r.active) r.active.postMessage(m); }).catch(function () {});
   };
 
   /* ---- время ---- */
@@ -320,13 +344,13 @@
       if (s.role !== role) { sDel(ME_KEY); location.replace(NEWHOME[s.role] || home); return; }
       sSet(ME_KEY, s);
       if (!built) build(s);
-    }, function (e) { if (e.status === 401) { sDel(ME_KEY); location.replace(C.classic(home)); } else if (!built) showFatal(e); });
+    }, function (e) { if (e.status === 401) { sDel(ME_KEY); location.replace(C.classic(home)); } else if (!built) showFatal(e); else if (e.status === 0) C.offline(true); });
 
     function showFatal(e) { document.body.innerHTML = ''; var d = el('div', 'cab-main'); d.append(C.error(e.message || 'Не получилось открыть кабинет.', function () { location.reload(); }), C.button('Открыть рабочий кабинет', 'secondary', C.classic(home))); document.body.appendChild(d); }
 
     function build(s) {
       var menu = opts.menu || [];
-      document.body.innerHTML = '';
+      document.body.innerHTML = ''; if (C.isOffline) C.offline(true);
       var skip = el('a', 'cab-skip', 'К содержимому'); skip.href = '#cabMain'; document.body.appendChild(skip);
       var head = el('header', 'cab-head');
       var brand = el('a', 'cab-brand', 'Аделия'); brand.href = (menu[0] && menu[0].href) || NEWHOME[role]; head.appendChild(brand);
@@ -348,7 +372,7 @@
       var out = el('button', 'cab-link', 'Выйти'); out.type = 'button';
       out.addEventListener('click', function () {
         out.disabled = true;
-        sDel(ME_KEY); sDel(BELL_KEY); sDel('adelia:cab-students');
+        sDel(ME_KEY); sDel(BELL_KEY); sDel('adelia:cab-students'); C.clearApiCache();
         C.api('/auth/logout', { method: 'POST', body: {} }).then(function () {
           location.replace(home);
         }, function (e) {
