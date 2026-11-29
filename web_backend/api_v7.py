@@ -54,12 +54,16 @@ class Handler(PublicGroupRegistrationMixin, SportMixin, AcquisitionMixin, Studen
                 return self._json(200,teacher_today.today(int(auth.get('id') or 0)))
             except Exception as exc:
                 print('[web-api] teacher today error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'internal_error'})
-        if urlparse(self.path).path in {'/api/teacher/group/unpaid','/api/teacher/finance/balances'}:
+        if urlparse(self.path).path in {'/api/teacher/group/unpaid','/api/teacher/finance/balances','/api/teacher/finance/pay-hint'}:
             auth=self._teacher()
             if not auth:return self._json(401,{'error':'unauthorized'})
             try:
                 from web_backend import teacher_cabinet_extras as extras
                 if urlparse(self.path).path.endswith('/balances'):return self._json(200,extras.balances())
+                if urlparse(self.path).path.endswith('/pay-hint'):
+                    try:uid=int(parse_qs(urlparse(self.path).query).get('user_id',[''])[0])
+                    except (TypeError,ValueError):return self._json(400,{'error':'invalid_user_id'})
+                    return self._json(200,extras.pay_hint(uid))
                 return self._json(200,extras.unpaid(int(auth.get('id') or 0)))
             except Exception as exc:
                 print('[web-api] teacher cabinet extras error:',type(exc).__name__,repr(exc),flush=True);return self._json(500,{'error':'internal_error'})

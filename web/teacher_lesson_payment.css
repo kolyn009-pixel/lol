@@ -19,3 +19,17 @@
 .lp-submit:disabled{opacity:.6;cursor:progress}
 .lp-toast{position:fixed;left:50%;bottom:var(--space-3,24px);transform:translateX(-50%);z-index:410;display:flex;gap:var(--space-2,16px);align-items:center;max-width:calc(100% - 32px);padding:12px var(--space-2,16px);background:var(--inverse,#111);color:var(--on-inverse,#fff);border-radius:var(--radius-sm,2px);font-size:var(--text-ui-size,15px)}
 .lp-toast button{min-height:36px;padding:0 12px;font:inherit;font-weight:var(--text-ui-weight,600);background:none;color:var(--on-inverse,#fff);border:1px solid var(--on-inverse-muted,#CFCFCF);border-radius:var(--radius-sm,2px);cursor:pointer}
+/* Оплата в два касания */
+.lp-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-1,8px)}
+.lp-opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:64px;padding:10px var(--space-2,16px);font:inherit;text-align:left;background:var(--paper,#fff);color:var(--ink,#111);border:1px solid var(--ink,#111);border-radius:var(--radius-sm,2px);cursor:pointer}
+.lp-opt b{font-weight:var(--text-ui-weight,600);font-size:var(--text-ui-size,15px)}
+.lp-opt span{font-size:var(--text-label-size,13px);color:var(--ink-subtle,#555)}
+.lp-opt.last{background:var(--ink,#111);color:var(--on-inverse,#fff)}
+.lp-opt.last span{color:var(--on-inverse-muted,#CFCFCF)}
+.lp-opt:disabled{opacity:.6;cursor:progress}
+.lp-more{display:block;margin-top:var(--space-2,16px);padding:0;min-height:44px;font:inherit;font-size:var(--text-ui-size,15px);background:none;border:0;color:var(--ink,#111);text-decoration:underline;cursor:pointer}
+.lp-manual[hidden],.lp-amount[hidden],.lp-more[hidden]{display:none}
+.lp-bal{margin:var(--space-2,16px) 0 0;color:var(--ink-subtle,#555);font-size:var(--text-label-size,13px)}
+.lp-bal:empty{display:none}
+.lp-opt:focus-visible,.lp-more:focus-visible{outline:2px solid var(--accent,#5B3CC4);outline-offset:2px}
+@media (max-width:600px){.lp-backdrop{place-items:end stretch;padding:0}.lp-card{width:100%;max-height:92vh;border-width:1px 0 0;padding-bottom:calc(var(--space-3,24px) + env(safe-area-inset-bottom,0px))}}
