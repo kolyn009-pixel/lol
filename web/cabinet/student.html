@@ -17,10 +17,12 @@
   var A = '/app/';
   function tab(name) { return C.classic(A + '?tab=' + name); }
   var HOMEWORK = '/app/cabinet/student.html?section=homework';
-  var isHomework = new URLSearchParams(location.search).get('section') === 'homework';
+  var LESSONS = '/app/cabinet/student.html?section=lessons';
+  var SECTION = new URLSearchParams(location.search).get('section');
+  var isHomework = SECTION === 'homework', isLessons = SECTION === 'lessons';
   var MENU = [
     { key: 'home', label: 'Главная', href: '/app/cabinet/student.html', phone: true },
-    { key: 'lessons', label: 'Занятия', href: tab('schedule'), phone: true },
+    { key: 'lessons', label: 'Занятия', href: LESSONS, phone: true },
     { key: 'homework', label: 'Домашние задания', short: 'ДЗ', href: HOMEWORK, phone: true },
     { key: 'messages', label: 'Сообщения', href: tab('messages'), phone: true },
     { key: 'pay', label: 'Оплата', href: tab('payments') },
@@ -41,7 +43,7 @@
 
   function lessonSection(d) {
     var s = C.section('01', 'Следующий урок'), l = d && d.next_lesson;
-    if (!l) { s.appendChild(C.empty('Ближайших занятий нет. Напиши преподавателю, чтобы записаться.')); return s; }
+    if (!l) { s.appendChild(C.empty('Ближайших индивидуальных занятий нет.')); s.appendChild(C.button('Все занятия', 'secondary', LESSONS)); return s; }
     var row = C.el('div', 'c-row'), t = C.el('div', 'c-row-t');
     var tm = C.hhmm(l.start_time), te = C.hhmm(l.end_time), dt = when(l.start_time);
     t.appendChild(C.el('div', 'c-big', (dt ? dt + ', ' : '') + tm + (te ? '–' + te : '')));
@@ -53,7 +55,9 @@
     t.appendChild(meta); row.appendChild(t);
     var act = C.el('div', 'c-actions');
     act.appendChild(C.button('Открыть занятие', 'primary', A + 'lesson/?id=' + encodeURIComponent(l.id)));
-    row.appendChild(act); s.appendChild(row); return s;
+    row.appendChild(act); s.appendChild(row);
+    s.appendChild(C.button('Все занятия', 'secondary', LESSONS));
+    return s;
   }
 
   function homeworkRow(h) {
@@ -98,6 +102,82 @@
         if (e.status === 401) { location.replace(C.classic(A)); return; }
         list.replaceChildren(C.error(e.message, refresh));
       });
+    }
+    return refresh();
+  }
+
+  var STATE = { upcoming: 'Запланировано', in_progress: 'Идёт сейчас', completed: 'Проведено', cancelled: 'Отменено' };
+  function lessonItem(l) {
+    var group = !!l.group, row = C.el('div', 'c-row'), info = C.el('div', 'c-row-t');
+    var tm = C.hhmm(l.start_time), te = C.hhmm(l.end_time), dt = when(l.start_time);
+    info.appendChild(C.el('b', '', (dt ? dt + ', ' : '') + tm + (te ? '–' + te : '')));
+    var meta = C.el('div', 'c-lesson-meta');
+    meta.appendChild(C.el('span', 'c-tag', group ? 'Группа' : 'Индивидуально'));
+    if (group && l.group.name) meta.appendChild(C.el('span', '', l.group.name));
+    var sb = C.subjectLabel(l.subject || (group && l.group.subject)); if (sb) meta.appendChild(C.el('span', '', sb));
+    var goal = C.subjectLabel(l.study_goal || (group && l.group.study_goal)); if (goal && goal !== sb) meta.appendChild(C.el('span', '', goal));
+    if (l.ui_state && l.ui_state !== 'upcoming') meta.appendChild(C.el('span', '', STATE[l.ui_state] || ''));
+    var ps = C.payStatus(l.payment_status); if (ps) meta.appendChild(C.el('span', 'c-pay ' + ps.cls, ps.text));
+    info.appendChild(meta); row.appendChild(info);
+    var act = C.el('div', 'c-actions');
+    if (group) {
+      if (l.access_granted) act.appendChild(C.button('Войти', 'primary', function (ev) { enterGroup(l, ev.currentTarget); }));
+      act.appendChild(C.button('Группа', 'secondary', C.classic(A + '?group=' + encodeURIComponent(l.group.id))));
+    } else if (l.ui_state === 'upcoming' || l.ui_state === 'in_progress') {
+      act.appendChild(C.button('Открыть занятие', 'primary', A + 'lesson/?id=' + encodeURIComponent(l.id)));
+    }
+    if (act.childNodes.length) row.appendChild(act);
+    return row;
+  }
+
+  function enterGroup(l, btn) {
+    btn.disabled = true;
+    C.api('/student/group-lesson/enter', { method: 'POST', body: { lesson_id: Number(l.id) } }).then(function (r) {
+      var opened = false;
+      [r && r.meeting_url, r && r.board_url].forEach(function (u) {
+        if (u && /^https?:\/\//i.test(u)) { window.open(u, '_blank', 'noopener'); opened = true; }
+      });
+      if (!opened) C.toast('Ссылка на занятие пока не готова.');
+    }, function (e) {
+      if (e.status === 401) { location.replace(C.classic(A)); return; }
+      C.toast(e.message === 'group_lesson_not_open' ? 'Вход в занятие пока закрыт.' : (e.message || 'Не получилось войти.'));
+    }).then(function () { btn.disabled = false; });
+  }
+
+  function groupLessons() {
+    return C.api('/student/groups').then(function (d) {
+      var groups = (d && d.items) || [];
+      return Promise.all(groups.map(function (g) {
+        return C.api('/student/group/summary?group_id=' + encodeURIComponent(g.id)).then(function (sm) {
+          return ((sm && sm.upcoming_lessons) || []).map(function (l) { l.group = g; return l; });
+        }, function (e) { if (e.status === 401) throw e; return []; });
+      }));
+    }).then(function (lists) { return [].concat.apply([], lists); });
+  }
+
+  function lessonsScreen(main) {
+    main.appendChild(C.el('h1', 'cab-title', 'Занятия'));
+    var list = C.el('div');
+    list.setAttribute('aria-live', 'polite'); main.appendChild(list);
+    function refresh() {
+      list.replaceChildren(C.el('div', 'c-skel'), C.el('div', 'c-skel'));
+      return Promise.all([ok(C.api('/student/schedule?limit=60')), ok(groupLessons())]).then(function (r) {
+        if (r[0].e && r[1].e) { list.replaceChildren(C.error(r[0].e.message || 'Не получилось загрузить занятия.', refresh)); return; }
+        var own = (r[0].v && r[0].v.items) || [], grp = (r[1].v || []).filter(function (l) {
+          return String(l.status || '').toUpperCase() !== 'CANCELLED';
+        });
+        var next = own.filter(function (l) { return l.ui_state === 'upcoming' || l.ui_state === 'in_progress'; }).concat(grp);
+        next.sort(function (a, b) { return String(a.start_time || '').localeCompare(String(b.start_time || '')); });
+        var past = own.filter(function (l) { return l.ui_state === 'completed' || l.ui_state === 'cancelled'; }).slice(0, 20);
+        var up = C.section('01', 'Ближайшие'), done = C.section('02', 'Прошедшие');
+        if (r[0].e) up.appendChild(C.error('Не получилось загрузить индивидуальные занятия.', refresh));
+        if (r[1].e) up.appendChild(C.error('Не получилось загрузить групповые занятия.', refresh));
+        next.forEach(function (l) { up.appendChild(lessonItem(l)); });
+        if (!next.length) up.appendChild(C.empty('Ближайших занятий нет. Напиши преподавателю, чтобы записаться.'));
+        past.forEach(function (l) { done.appendChild(lessonItem(l)); });
+        if (!past.length) done.appendChild(C.empty('Прошедших занятий пока нет.'));
+        list.replaceChildren(up, done);
+      }, function (e) { if (e.status === 401) location.replace(C.classic(A)); });
     }
     return refresh();
   }
@@ -169,11 +249,15 @@
   }
 
   C.boot({
-    role: 'student', menu: MENU, active: isHomework ? 'homework' : 'home', notifications: tab('messages'),
+    role: 'student', menu: MENU, active: isHomework ? 'homework' : isLessons ? 'lessons' : 'home', notifications: tab('messages'),
     render: function (main, s) {
       if (isHomework) {
         document.title = 'Домашние задания — Аделия';
         return homeworkScreen(main);
+      }
+      if (isLessons) {
+        document.title = 'Занятия — Аделия';
+        return lessonsScreen(main);
       }
       name = s.name || s.full_name || (s.user && (s.user.name || s.user.full_name)) || '';
       name = String(name).split(/\s+/)[0];
