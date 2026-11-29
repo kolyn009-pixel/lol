@@ -70,3 +70,22 @@ def balances():
     finally:
         conn.close()
     return {'items': {str(int(r['user_id'])): int(r['n'] or 0) for r in rows}}
+
+
+def pay_hint(user_id):
+    """GET /api/teacher/finance/pay-hint?user_id=: what to suggest when marking a payment (read-only).
+
+    last_lessons_count — size of the student's latest confirmed payment, so the usual package is one tap away."""
+    uid = int(user_id)
+    conn = database.connect()
+    try:
+        row = conn.execute("SELECT lessons_count,total_amount FROM payments WHERE user_id=? AND status='PAID' "
+                           "AND COALESCE(lessons_count,0) BETWEEN 1 AND 100 ORDER BY id DESC LIMIT 1", (uid,)).fetchone()
+        left = 0
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lesson_packages'").fetchone():
+            left = int(conn.execute("SELECT COALESCE(SUM(MAX(0,COALESCE(lessons_total,0)-COALESCE(lessons_used,0))),0) FROM lesson_packages "
+                                    "WHERE user_id=? AND UPPER(COALESCE(status,''))='ACTIVE'", (uid,)).fetchone()[0] or 0)
+    finally:
+        conn.close()
+    return {'user_id': uid, 'last_lessons_count': int(row['lessons_count']) if row else None,
+            'last_amount': int(row['total_amount'] or 0) if row else None, 'balance_lessons': left}
