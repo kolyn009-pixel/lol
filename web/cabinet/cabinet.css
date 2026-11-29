@@ -261,3 +261,12 @@ body.cab { margin: 0; background: var(--paper); color: var(--ink); font-family: 
 .cab-main [id] { scroll-margin-top: 88px; }
 .cab-more { bottom: calc(56px + env(safe-area-inset-bottom)); max-height: 65dvh; overflow-y: auto; }
 .cab-more [aria-current="page"] { color: var(--accent); font-weight: var(--text-ui-weight); }
+
+/* Formulas (student) */
+.fx-card > .fx-sum { display: grid; gap: 4px; min-height: 44px; padding: var(--space-1) 0; cursor: pointer; list-style: none; }
+.fx-card > .fx-sum::-webkit-details-marker { display: none; }
+.fx-card > .fx-sum::after { content: 'Подробнее'; font-size: var(--text-label-size); color: var(--ink-subtle); text-decoration: underline; }
+.fx-card[open] > .fx-sum::after { content: 'Свернуть'; }
+.fx-math { overflow-x: auto; padding: var(--space-1) 0; font-size: 1.15em; }
+.fx-more .c-label { margin-top: var(--space-2); }
+.stu-filters .c-btn[aria-pressed="true"] { background: var(--ink); color: var(--on-inverse); }
