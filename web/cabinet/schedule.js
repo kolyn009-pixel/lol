@@ -27,7 +27,7 @@
     var r = range(), q = '?start=' + ymd(r.m) + 'T00:00:00&end=' + ymd(r.e) + 'T00:00:00&limit=500';
     return Promise.all([
       C.api('/teacher/crm/schedule' + q),
-      C.api('/teacher/group-lessons?limit=400').catch(function () { return { items: [] }; })
+      C.groupLessons(ymd(r.m) + 'T00:00:00', ymd(r.e) + 'T00:00:00').catch(function () { return { items: [] }; })
     ]).then(function (a) {
       hadData = true; items = a[0].items || []; groups = (a[1].items || []).filter(function (g) {
         var d = String(g.start_time || '').slice(0, 10); return d >= ymd(r.m) && d < ymd(r.e);

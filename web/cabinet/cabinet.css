@@ -310,3 +310,28 @@ body.cab { margin: 0; background: var(--paper); color: var(--ink); font-family: 
 .sch-slot[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .sch-add { min-width: 36px; min-height: 36px; margin-left: auto; padding: 0 8px; font: inherit; border: 1px solid var(--rule-soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); cursor: pointer; }
 .sch-add:hover, .sch-slot:hover { border-color: var(--ink); }
+
+/* Карточка ученика: цифры и задания — ссылки */
+.stu-link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-soft); }
+.stu-link:hover { text-decoration-color: var(--ink); }
+
+/* Переписка: шаблоны, превью фото, «показать раньше», переход в карточку */
+.msg-head .msg-card { margin-left: auto; }
+.msg-photo { display: block; margin: 4px 0; text-decoration: none; }
+.msg-photo img { display: block; max-width: min(260px, 100%); max-height: 260px; object-fit: contain; border: 1px solid var(--rule-soft); background: var(--paper); }
+.msg-more { display: block; margin: var(--space-1) auto; text-align: center; color: var(--ink-subtle); font-size: var(--text-label-size); }
+.msg-tpl { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.msg-tpl::-webkit-scrollbar { display: none; }
+.msg-tpl-b { flex: 0 0 auto; min-height: 32px; padding: 2px 10px; font: inherit; font-size: var(--text-label-size); border: 1px solid var(--rule-soft); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.msg-tpl-b:hover { border-color: var(--ink); }
+.hw-filter { margin-top: var(--space-2); margin-bottom: 0; }
+
+/* Быстрый поиск ученика */
+.c-find input { width: 100%; box-sizing: border-box; min-height: 44px; font: inherit; padding: 0 var(--space-1); border: 1px solid var(--ink); border-radius: var(--radius-sm); background: var(--paper); color: var(--ink); }
+.c-find-list { margin-top: var(--space-1); max-height: 50vh; overflow-y: auto; }
+.c-find-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); padding: 8px 0; border-bottom: var(--rule-inner); }
+.c-find-row > span { min-width: 0; }
+.c-find-name { color: var(--ink); font-weight: var(--text-ui-weight); }
+.c-find-row small { display: block; color: var(--ink-subtle); }
+.cab-find { min-width: 44px; min-height: 44px; border: 0; background: none; cursor: pointer; color: var(--ink); padding: 0; }
+.cab-find svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.6; }

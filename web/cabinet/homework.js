@@ -5,14 +5,15 @@
   var MENU = C.TEACHER_MENU;
   var STAT = { ASSIGNED: 'Назначено', SUBMITTED: 'Сдано', UNDER_REVIEW: 'На проверке', REVISION: 'Доработка', REVIEWED: 'Проверено', COMPLETED: 'Завершено', CANCELLED: 'Отменено' };
   var TYPE = { INTERACTIVE: 'Интерактивное', EXTERNAL: 'Решу ЕГЭ/ОГЭ' };
-  var TABS = [['review', 'На проверке'], ['assigned', 'Выданные'], ['done', 'Проверенные']];
+  var TABS = [['review', 'На проверке'], ['assigned', 'Выданные'], ['done', 'Проверенные'], ['all', 'Все']];
   var MON = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-  var root, items = [], tab = 'review', loaded = false, loading = false, savers = [];
+  var root, items = [], tab = 'review', q = '', who = null, loaded = false, loading = false, savers = [];
 
   function dt(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/); return m ? Number(m[3]) + ' ' + MON[Number(m[2]) - 1] + (m[4] ? ', ' + m[4] + ':' + m[5] : '') : '—'; }
   function err(e) { var m = e && e.message || ''; return m === 'homework_not_found' ? 'Работа не найдена.' : /^[a-z_]+$/.test(m) ? 'Не получилось. Обновите страницу и повторите.' : m || 'Не получилось. Попробуйте ещё раз.'; }
   function inTab(h, t) {
     var st = String(h.status || '').toUpperCase();
+    if (t === 'all') return true;
     if (t === 'review') return Number(h.pending_submissions) > 0;
     if (t === 'assigned') return ['ASSIGNED', 'REVISION', 'SUBMITTED', 'UNDER_REVIEW'].indexOf(st) >= 0 && !(Number(h.pending_submissions) > 0);
     return st === 'REVIEWED' || st === 'COMPLETED';
@@ -23,20 +24,37 @@
     var f = document.createDocumentFragment();
     var bar = el('div', 'hw-bar'), tabs = el('div', 'hw-tabs'); tabs.setAttribute('role', 'tablist');
     TABS.forEach(function (t) {
-      var n = items.filter(function (h) { return inTab(h, t[0]); }).length;
+      var n = items.filter(function (h) { return inTab(h, t[0]) && byWho(h); }).length;
       var b = el('button', 'hw-tab', t[1] + ' · ' + n); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(tab === t[0]));
-      b.addEventListener('click', function () { tab = t[0]; C.nav(tab === 'review' ? {} : { tab: tab }); paint(); }); tabs.appendChild(b);
+      b.addEventListener('click', function () { tab = t[0]; C.nav(listParams()); paint(); }); tabs.appendChild(b);
     });
     bar.appendChild(tabs); bar.appendChild(C.button('＋ Задать ДЗ', 'primary', C.legacy('teacher', 'homework'))); f.appendChild(bar);
+    var fb = el('div', 'stu-filters hw-filter'), qi = document.createElement('input'); qi.type = 'search'; qi.placeholder = 'Поиск по ученику или заданию'; qi.setAttribute('aria-label', 'Поиск по ученику или заданию'); qi.value = q;
+    fb.appendChild(qi);
+    if (who != null) {
+      var wn = (items.filter(function (h) { return String(h.user_id) === String(who); })[0] || {}).name || 'ученик';
+      fb.appendChild(C.button('Только: ' + wn + ' ×', 'text', function () { who = null; C.nav(listParams()); paint(); }));
+    }
+    f.appendChild(fb);
+    var holder = el('div'); holder.appendChild(rowsSection()); f.appendChild(holder);
+    qi.addEventListener('input', function () { q = qi.value; holder.replaceChildren(rowsSection()); });
+    return f;
+  }
+  function byWho(h) { return who == null || String(h.user_id) === String(who); }
+  function listParams() { var o = {}; if (tab !== 'review') o.tab = tab; if (who != null) o.student = who; return o; }
+  function isLate(h) { var st = String(h.status || '').toUpperCase(); if (['ASSIGNED', 'REVISION'].indexOf(st) < 0 || !h.deadline) return false; var d = new Date(String(h.deadline).replace(' ', 'T')); return !isNaN(d) && d < new Date(); }
+  function rowsSection() {
     var s = C.section(String(TABS.map(function (t) { return t[0]; }).indexOf(tab) + 1).padStart(2, '0'), TABS.filter(function (t) { return t[0] === tab; })[0][1]);
-    var rows = items.filter(function (h) { return inTab(h, tab); });
-    if (!rows.length) s.appendChild(C.empty(tab === 'review' ? 'Работ на проверку нет. Когда ученик сдаст, она появится здесь.' : tab === 'assigned' ? 'Выданных работ нет.' : 'Проверенных работ пока нет.'));
+    var ql = q.trim().toLowerCase();
+    var rows = items.filter(function (h) { return inTab(h, tab) && byWho(h) && (!ql || [h.name, h.title].join(' ').toLowerCase().indexOf(ql) >= 0); });
+    if (tab === 'assigned') rows.sort(function (a, b) { return (isLate(b) ? 1 : 0) - (isLate(a) ? 1 : 0); });
+    if (!rows.length) s.appendChild(C.empty(ql ? 'Ничего не нашлось.' : tab === 'review' ? 'Работ на проверку нет. Когда ученик сдаст, она появится здесь.' : tab === 'assigned' ? 'Выданных работ нет.' : tab === 'all' ? 'Работ пока нет.' : 'Проверенных работ пока нет.'));
     rows.forEach(function (h) {
       var b = el('button', 'hw-row'); b.type = 'button';
       var info = el('span', 'hw-info');
       info.appendChild(el('span', 'hw-title', h.title || 'Домашнее задание'));
       var m = el('span', 'hw-meta'); m.appendChild(el('span', '', (h.name || 'Ученик') + (h.grade ? ' · ' + h.grade + ' кл.' : '')));
-      m.appendChild(el('span', '', 'Срок: ' + dt(h.deadline)));
+      m.appendChild(el('span', isLate(h) ? 'hw-due' : '', (isLate(h) ? 'Просрочено: ' : 'Срок: ') + dt(h.deadline)));
       if (TYPE[h.homework_type]) m.appendChild(el('span', '', TYPE[h.homework_type]));
       m.appendChild(el('span', Number(h.pending_submissions) > 0 ? 'hw-due' : '', Number(h.pending_submissions) > 0 ? 'Проверить: ' + h.pending_submissions : (STAT[h.status] || h.status || '')));
       if (h.auto_score != null) m.appendChild(el('span', '', Math.round(Number(h.auto_score)) + '%'));
@@ -44,7 +62,7 @@
       b.setAttribute('aria-label', 'Открыть: ' + (h.title || 'работа') + ', ' + (h.name || ''));
       b.addEventListener('click', function () { openDetail(h.id); }); s.appendChild(b);
     });
-    f.appendChild(s); return f;
+    return s;
   }
   function paint() { root.replaceChildren(list()); }
 
@@ -54,7 +72,7 @@
     C.api('/teacher/homework-center/detail?id=' + encodeURIComponent(id)).then(function (d) { root.replaceChildren(card(d, id)); scrollTo(0, 0); },
       function (e) { root.replaceChildren(backBtn(), C.error(err(e), function () { openDetail(id); })); });
   }
-  function backBtn() { return C.button('← Все работы', 'text', function () { C.nav(tab === 'review' ? {} : { tab: tab }); paint(); load(true); }); }
+  function backBtn() { return C.button('← Все работы', 'text', function () { C.nav(listParams()); paint(); load(true); }); }
   function card(d, id) {
     savers = [];
     var h = d.homework, w = el('div'), latest = (d.submissions || [])[0];
@@ -150,6 +168,7 @@
       main.appendChild(root); document.title = 'Работы — Аделия';
       function route(params) {
         var t = params.get('tab'); tab = TABS.some(function (x) { return x[0] === t; }) ? t : 'review';
+        var w = Number(params.get('student')); who = Number.isSafeInteger(w) && w > 0 ? w : null;
         var id = Number(params.get('id'));
         if (Number.isSafeInteger(id) && id > 0) openDetail(id); else if (loaded) paint();
       }

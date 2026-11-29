@@ -98,6 +98,17 @@
     return b;
   };
   C.subjectLabel = function (s) { return SUBJ[String(s || '').toUpperCase()] || (s ? String(s) : ''); };
+  var LSTAT = { PENDING: 'Ждёт подтверждения', CONFIRMED: 'Запланировано', SCHEDULED: 'Запланировано', IN_PROGRESS: 'Идёт', COMPLETED: 'Проведено', CANCELLED: 'Отменено', LATE_CANCELLED: 'Поздняя отмена', SICKNESS: 'Болезнь', REJECTED: 'Отклонено', NO_SHOW: 'Не пришёл', RESCHEDULED: 'Перенесено' };
+  C.lessonStatus = function (s) { var k = String(s || '').toUpperCase(); return LSTAT[k] || ''; };
+  /* Групповые уроки за период; старый сервер без /range — полный список с фильтром в браузере. */
+  C.groupLessons = function (start, end) {
+    return C.api('/teacher/group-lessons/range?start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end)).catch(function (e) {
+      if (e && e.status === 401) throw e;
+      return C.api('/teacher/group-lessons?limit=400').then(function (d) {
+        return { items: (d.items || []).filter(function (g) { var t = String(g.start_time || '').replace(' ', 'T'); return t >= start && t < end; }) };
+      });
+    });
+  };
   C.payStatus = function (s) { var p = PAY[String(s || '').toUpperCase()]; return p ? { text: p[0], cls: p[1] } : null; };
 
   /* lessonRow(l, {tz, actions:[Node|string(html из доверенного модуля)], payHtml, link}) */
@@ -245,6 +256,44 @@
     return { close: close };
   };
 
+  /* Кэш на вкладку (sessionStorage); недоступен — просто ходим в сеть. */
+  var ME_KEY = 'adelia:cab-me', ME_TTL = 300000, BELL_KEY = 'adelia:cab-bell', BELL_TTL = 60000;
+  function sGet(k, ttl) { try { var v = JSON.parse(sessionStorage.getItem(k) || 'null'); return v && Date.now() - v.t < ttl ? v.d : null; } catch (e) { return null; } }
+  function sSet(k, d) { try { sessionStorage.setItem(k, JSON.stringify({ t: Date.now(), d: d })); } catch (e) {} }
+  function sDel(k) { try { sessionStorage.removeItem(k); } catch (e) {} }
+  C.cache = { get: sGet, set: sSet, del: sDel };
+
+  /* Быстрый поиск ученика с любой страницы преподавателя */
+  C.findStudent = function () {
+    var box = el('div', 'c-find'), inp = el('input'), out = el('div', 'c-find-list'), list = null;
+    inp.type = 'search'; inp.placeholder = 'Имя, телефон или @ник'; inp.setAttribute('aria-label', 'Имя, телефон или @ник'); inp.autocomplete = 'off';
+    out.setAttribute('aria-live', 'polite'); box.append(inp, out);
+    var base = location.pathname.indexOf('/teacher/') === 0 ? '/teacher/cabinet/' : '/app/cabinet/';
+    function draw() {
+      if (!list) { out.replaceChildren(el('p', 'cab-sub', 'Загружаю учеников…')); return; }
+      var q = inp.value.trim().toLowerCase().replace(/^@/, '');
+      var rows = list.filter(function (x) { return !q || [x.name, x.telegram_username, x.phone, x.parent_name].join(' ').toLowerCase().indexOf(q) >= 0; }).slice(0, 8);
+      out.replaceChildren();
+      rows.forEach(function (x) {
+        var r = el('div', 'c-find-row'), a = el('a', 'c-find-name', x.name || 'Ученик'); a.href = base + 'students.html?id=' + encodeURIComponent(x.id);
+        var meta = [x.grade ? x.grade + ' кл.' : '', C.subjectLabel(x.study_goal || x.main_subject)].filter(Boolean).join(' · ');
+        var w = el('span'); w.appendChild(a); if (meta) w.appendChild(el('small', '', meta));
+        var m = el('a', 'c-btn text', 'Написать'); m.href = base + 'messages.html?student=' + encodeURIComponent(x.id);
+        r.append(w, m); out.appendChild(r);
+      });
+      if (!rows.length) out.appendChild(el('p', 'cab-sub', 'Никого не нашлось.'));
+    }
+    inp.addEventListener('input', draw);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var a = out.querySelector('.c-find-name'); if (a) { e.preventDefault(); location.href = a.href; } } });
+    C.modal({ title: 'Найти ученика', body: box });
+    setTimeout(function () { inp.focus(); }, 0);
+    var c = sGet('adelia:cab-students', 300000);
+    if (c) { list = c; draw(); return; }
+    draw();
+    C.api('/teacher/crm/students?limit=500').then(function (d) { list = d.items || []; sSet('adelia:cab-students', list.map(function (x) { return { id: x.id, name: x.name, telegram_username: x.telegram_username, phone: x.phone, parent_name: x.parent_name, grade: x.grade, study_goal: x.study_goal, main_subject: x.main_subject }; })); draw(); },
+      function () { out.replaceChildren(el('p', 'cab-sub', 'Не получилось загрузить учеников. Попробуйте ещё раз.')); });
+  };
+
   C.setBell = function (n) {
     var b = document.querySelector('.cab-bell'); if (!b) return;
     var s = b.querySelector('b'); if (s) s.remove();
@@ -262,12 +311,16 @@
   C.boot = function (opts) {
     var role = opts.role, home = HOME[role];
     document.body.classList.add('cab');
+    /* Сессия кэшируется на 5 минут на вкладку: страница строится сразу, проверка идёт параллельно. */
+    var cached = sGet(ME_KEY, ME_TTL), built = false;
+    if (cached && cached.role === role) { built = true; build(cached); }
     C.api('/auth/me').then(function (me) {
       var s = me && me.session;
-      if (!me || !me.authenticated || !s) { location.replace(home); return; }
-      if (s.role !== role) { location.replace(NEWHOME[s.role] || home); return; }
-      build(s);
-    }, function (e) { if (e.status === 401) location.replace(C.classic(home)); else showFatal(e); });
+      if (!me || !me.authenticated || !s) { sDel(ME_KEY); location.replace(home); return; }
+      if (s.role !== role) { sDel(ME_KEY); location.replace(NEWHOME[s.role] || home); return; }
+      sSet(ME_KEY, s);
+      if (!built) build(s);
+    }, function (e) { if (e.status === 401) { sDel(ME_KEY); location.replace(C.classic(home)); } else if (!built) showFatal(e); });
 
     function showFatal(e) { document.body.innerHTML = ''; var d = el('div', 'cab-main'); d.append(C.error(e.message || 'Не получилось открыть кабинет.', function () { location.reload(); }), C.button('Открыть рабочий кабинет', 'secondary', C.classic(home))); document.body.appendChild(d); }
 
@@ -278,6 +331,16 @@
       var head = el('header', 'cab-head');
       var brand = el('a', 'cab-brand', 'Аделия'); brand.href = (menu[0] && menu[0].href) || NEWHOME[role]; head.appendChild(brand);
       var nm = s.name || s.full_name || (s.user && (s.user.name || s.user.full_name)) || ''; head.appendChild(el('span', 'cab-name', nm));
+      if (role === 'teacher') {
+        var find = el('button', 'cab-find'); find.type = 'button'; find.setAttribute('aria-label', 'Найти ученика'); find.title = 'Найти ученика ( / )';
+        find.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M16 16l4.5 4.5"/></svg>';
+        find.addEventListener('click', C.findStudent); head.appendChild(find);
+        document.addEventListener('keydown', function (e) {
+          if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.c-modal')) return;
+          var t = e.target, tag = t && t.tagName; if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+          e.preventDefault(); C.findStudent();
+        });
+      }
       var bell = el('button', 'cab-bell'); bell.type = 'button'; bell.setAttribute('aria-label', 'Уведомления');
       bell.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4"/></svg>';
       bell.addEventListener('click', function () { location.href = opts.notifications || (role === 'teacher' ? NEWHOME.teacher + '#attention' : C.classic(home)); }); head.appendChild(bell);
@@ -285,6 +348,7 @@
       var out = el('button', 'cab-link', 'Выйти'); out.type = 'button';
       out.addEventListener('click', function () {
         out.disabled = true;
+        sDel(ME_KEY); sDel(BELL_KEY); sDel('adelia:cab-students');
         C.api('/auth/logout', { method: 'POST', body: {} }).then(function () {
           location.replace(home);
         }, function (e) {
@@ -317,13 +381,15 @@
       C.main = main;
       /* Колокольчик одинаковый на всех страницах преподавателя: всё, что требует внимания. */
       if (role === 'teacher' && opts.active !== 'today') {
-        var bellLoad = function () {
+        var bellLoad = function (force) {
+          var c = sGet(BELL_KEY, BELL_TTL); if (c != null) { C.setBell(c.n); if (!force) return; }
           C.api('/teacher/today').then(function (d) {
-            C.setBell((d.attention || []).reduce(function (t, x) { return t + (Number(x.count) || 0); }, 0));
+            var n = (d.attention || []).reduce(function (t, x) { return t + (Number(x.count) || 0); }, 0);
+            sSet(BELL_KEY, { n: n }); C.setBell(n);
           }, function () {});
         };
-        bellLoad();
-        document.addEventListener('visibilitychange', function () { if (!document.hidden) bellLoad(); });
+        bellLoad(false);
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) bellLoad(!sGet(BELL_KEY, BELL_TTL)); });
       }
       Promise.resolve().then(function () { return opts.render(main, s); }).catch(function (e) {
         if (e && e.status === 401) { location.replace(C.classic(home)); return; }

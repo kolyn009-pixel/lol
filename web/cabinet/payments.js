@@ -213,7 +213,8 @@
       main.appendChild(root); document.title = 'Оплаты — Аделия';
       document.addEventListener('adelia:lesson-payment-changed', function () { fin = {}; setTimeout(load, 250); });
       document.addEventListener('adelia:payment-reversed', function () { fin = {}; });
-      return load();
+      var u = Number(new URLSearchParams(location.search).get('user')); if (Number.isSafeInteger(u) && u > 0) openUser = u;
+      return load().then(function () { if (openUser) { var c = root.querySelector('.pay-card'); if (c) c.scrollIntoView(); } });
     }
   });
 })();

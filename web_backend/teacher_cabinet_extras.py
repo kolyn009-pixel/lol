@@ -89,3 +89,26 @@ def pay_hint(user_id):
         conn.close()
     return {'user_id': uid, 'last_lessons_count': int(row['lessons_count']) if row else None,
             'last_amount': int(row['total_amount'] or 0) if row else None, 'balance_lessons': left}
+
+
+def group_lessons_range(start, end, limit=400):
+    """Group lessons with start_time in [start, end), same fields as /api/teacher/group-lessons."""
+    start, end = str(start or '')[:19], str(end or '')[:19]
+    if len(start) < 10 or len(end) < 10:
+        raise ValueError('invalid_range')
+    conn = database.connect()
+    try:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='group_lessons'").fetchone():
+            return {'items': []}
+        cols = {r[1] for r in conn.execute('PRAGMA table_info(group_lesson_participants)').fetchall()}
+        att = "(SELECT COUNT(*) FROM group_lesson_participants p WHERE p.lesson_id=l.id AND p.attendance_status IN ('PRESENT','LEFT'))" if 'attendance_status' in cols else '0'
+        rows = conn.execute(
+            "SELECT l.*,g.name group_name,g.subject,g.study_goal,"
+            "(SELECT COUNT(*) FROM group_lesson_participants p WHERE p.lesson_id=l.id) participants,"
+            + att + " attended FROM group_lessons l JOIN study_groups g ON g.id=l.group_id "
+            "WHERE datetime(l.start_time)>=datetime(?) AND datetime(l.start_time)<datetime(?) "
+            "ORDER BY datetime(l.start_time) LIMIT ?",
+            (start, end, max(1, min(int(limit), 400)))).fetchall()
+    finally:
+        conn.close()
+    return {'items': [dict(r) for r in rows]}

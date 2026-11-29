@@ -38,4 +38,10 @@ c.execute("INSERT INTO payments(user_id,total_amount,lessons_count,price_per_les
 c.execute("INSERT INTO payments(user_id,total_amount,lessons_count,price_per_lesson,status,created_at,study_goal,subject,payment_type,subtotal) VALUES(?,1000,1,1000,'WAITING','x','SCHOOL','PHYSICS','CARD',1000)",(a,))
 c.commit();c.close()
 h=X.pay_hint(a);check(h['last_lessons_count']==4 and h['last_amount']==4000 and h['balance_lessons']==5,'pay_hint: latest PAID payment, WAITING ignored: %s'%h)
+wk=X.group_lessons_range(now.date().isoformat()+'T00:00:00',(now+timedelta(days=7)).date().isoformat()+'T00:00:00')
+check([x['id'] for x in wk['items']]==[1] and wk['items'][0]['participants']==2 and wk['items'][0]['group_name']=='G1','range: only lessons in the window: %s'%[x['id'] for x in wk['items']])
+allr=X.group_lessons_range(now.date().isoformat()+'T00:00:00',(now+timedelta(days=60)).date().isoformat()+'T00:00:00')
+check([x['id'] for x in allr['items']]==[1,2],'range: ordered by start time')
+try:X.group_lessons_range('','');check(False,'range: empty bounds rejected')
+except ValueError:pass
 print('FAILED' if F else 'OK',F);sys.exit(1 if F else 0)
