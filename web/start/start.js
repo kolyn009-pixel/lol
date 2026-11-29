@@ -1,1 +1,271 @@
-const $=s=>document.querySelector(s),form=$('#trialForm'),state=$('#state'),tz=$('#timezone'),tzSelect=$('#timezoneSelect'),slotStart=$('#slotStart'),slotEnd=$('#slotEnd');let selected=null,trialWatchTimer=null,slotPrefetchKey='',slotPrefetchPromise=null,trialRequest=null,trialCreatePromise=null,requiredChannel='',completedUi=false;const detected=Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Moscow';if([...tzSelect.options].some(o=>o.value===detected))tzSelect.value=detected;tz.value=tzSelect.value;const sideScenes={1:{icon:'🤖',eyebrow:'Знакомимся',title:'Расскажи немного о себе',lead:'Мне нужно совсем чуть-чуть информации, чтобы показать подходящее расписание и оформить пробное занятие именно для тебя.',points:['💜 Как к тебе обращаться','📚 Что будем изучать','📍 В каком часовом поясе ты живёшь']},2:{icon:'🌍',eyebrow:'Выбираем время',title:'Найдём удобный момент',lead:'Я уже перевела расписание в твоё местное время. Выбери свободное окно — остальное я запомню сама.',points:['🗓 Только реальные свободные окна','🕐 Время уже в твоём часовом поясе','✨ Выбирай тот вариант, который удобнее']},3:{icon:'💜',eyebrow:'Почти готово',title:'Будем на связи',lead:'Остался один шаг: подключи меня в Telegram или ВКонтакте. Там я буду сопровождать твоё пробное занятие.',points:['🔔 Напомню о занятии','🔗 Пришлю ссылку и открою доску','💬 Помогу оставаться на связи с преподавателем']}};function slotsUrl(){return `/api/public/trial/slots?timezone=${encodeURIComponent(tzSelect.value)}&days=14&duration_minutes=60`}function prefetchSlots(){const key=tzSelect.value;if(slotPrefetchKey===key&&slotPrefetchPromise)return slotPrefetchPromise;slotPrefetchKey=key;slotPrefetchPromise=fetch(slotsUrl(),{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||'Не удалось загрузить расписание');return d}).catch(e=>{if(slotPrefetchKey===key)slotPrefetchPromise=null;throw e});return slotPrefetchPromise}tzSelect.onchange=()=>{tz.value=tzSelect.value;slotPrefetchKey='';slotPrefetchPromise=null;prefetchSlots().catch(()=>{})};function step(n){document.querySelectorAll('.flow-step').forEach(x=>x.classList.toggle('active',x.dataset.step===String(n)));const s=sideScenes[n]||sideScenes[1],icon=$('#sideIcon'),eyebrow=$('#sideEyebrow'),title=$('#bookingTitle'),lead=$('#bookingLead'),points=$('#sidePoints');if(icon)icon.textContent=s.icon;if(eyebrow)eyebrow.textContent=s.eyebrow;if(title)title.textContent=s.title;if(lead)lead.textContent=s.lead;if(points)points.innerHTML=s.points.map(x=>`<span>${x}</span>`).join('');window.scrollTo({top:0,behavior:'smooth'})}document.querySelectorAll('[data-back]').forEach(x=>x.onclick=()=>{if(trialRequest){const s=$('#channelState');if(s)s.textContent='Время уже зарезервировано. Завершите подключение Telegram или VK.';return}step(+x.dataset.back)});const dayName=iso=>{const d=new Date(iso);return new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long'}).format(d)};async function loadSlots(){tz.value=tzSelect.value;step(2);$('#slotZone').textContent=`Время показано для: ${$('#region').value} · ${tzSelect.options[tzSelect.selectedIndex].text}`;$('#slots').innerHTML='<div class="slot-loading">Ищу свободные окна…</div>';$('#slotState').innerHTML='';try{const d=await prefetchSlots();const days=d.items||[];if(!days.length){$('#slots').innerHTML='<div class="slot-empty"><b>Свободных окон на ближайшие две недели нет</b><span>Можно вернуться позже или написать преподавателю.</span></div>';return}$('#slots').innerHTML=days.map(day=>`<section class="slot-day"><h3>${dayName(day.slots[0].local_start)}</h3><div class="slot-grid">${day.slots.map(s=>`<button type="button" class="slot" data-start="${s.start_time}" data-end="${s.end_time}" data-local="${s.local_start}">${s.label}</button>`).join('')}</div></section>`).join('');document.querySelectorAll('.slot').forEach(b=>b.onclick=()=>{selected={start:b.dataset.start,end:b.dataset.end,local:b.dataset.local};slotStart.value=selected.start;slotEnd.value=selected.end;document.querySelectorAll('.slot').forEach(x=>x.classList.toggle('selected',x===b));$('#chosenSlot').textContent=`${dayName(selected.local)}, ${new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'}).format(new Date(selected.local))} · ${tzSelect.options[tzSelect.selectedIndex].text}`;setTimeout(()=>step(3),180)})}catch(e){$('#slots').innerHTML='';$('#slotState').innerHTML=`<div class="error">${String(e.message||'Ошибка загрузки расписания')}</div>`}}$('#toSlots').onclick=()=>{const required=[...form.querySelectorAll('[data-step="1"] [required]')];for(const x of required)if(!x.reportValidity())return;loadSlots()};function trialCredentials(requestId,manageToken){sessionStorage.setItem('adelia_trial_request_id',String(requestId));sessionStorage.setItem('adelia_trial_manage_token',String(manageToken||''));return{requestId,manageToken}}function linkedFor(j,channel){return channel==='TELEGRAM'?!!j.telegram?.linked:!!j.vk?.linked}function renderTrialChannels(j){const tg=document.querySelector('[data-trial-channel="TELEGRAM"],[data-pretrial-channel="TELEGRAM"]'),vk=document.querySelector('[data-trial-channel="VK"],[data-pretrial-channel="VK"]'),telegram=!!j.telegram?.linked,vkontakte=!!j.vk?.linked;if(tg){tg.disabled=telegram;tg.textContent=telegram?'✓ Telegram подключён':'✈️ Подключить Telegram'}if(vk){vk.disabled=vkontakte;vk.textContent=vkontakte?'✓ ВКонтакте подключён':'VK · Подключить ВКонтакте'}const status=$('#channelState');if(status&&(telegram||vkontakte)){const linked=[telegram?'Telegram':null,vkontakte?'ВКонтакте':null].filter(Boolean).join(' и ');status.innerHTML=`<b>✓ ${linked} подключён${telegram&&vkontakte?'ы':''}</b>${completedUi?'<br>Гостевой режим пробного активен.':'<br>Завершаю запись…'}`}}async function trialChannelStatus(requestId,manageToken){const r=await fetch('/api/public/trial/channel/status',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({request_id:requestId,manage_token:manageToken})}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Не удалось проверить подключение');renderTrialChannels(j);return j}function finishTrial(requestId,manageToken,j){if(completedUi)return;completedUi=true;if(trialWatchTimer){clearInterval(trialWatchTimer);trialWatchTimer=null}const slotText=$('#chosenSlot')?.textContent||'';$('.booking-main').innerHTML=`<div class="success"><div class="success-icon">✓</div><span class="success-kicker">Заявка №${requestId}</span><h2>Пробное подключено 💜</h2><p>${slotText}</p><b>Время забронировано и ожидает подтверждения преподавателя</b><p>Гостевая версия Аделии уже работает в подключённом мессенджере. Там появятся статус пробного, ссылка на занятие, доска и связь с преподавателем.</p><div class="messenger-actions"><button type="button" data-trial-channel="TELEGRAM">✈️ Подключить Telegram</button><button type="button" data-trial-channel="VK">VK · Подключить ВКонтакте</button></div><div id="channelState" class="success-countdown">Гостевой режим активен.</div><div class="success-actions"><a class="home" href="/">На главную →</a></div></div>`;document.querySelectorAll('[data-trial-channel]').forEach(b=>b.onclick=()=>beginTrialChannel(requestId,manageToken,b.dataset.trialChannel,false));renderTrialChannels(j)}function watchTrialChannels(requestId,manageToken,channel,completeOnLink=true){if(trialWatchTimer)clearInterval(trialWatchTimer);let tries=0;trialWatchTimer=setInterval(async()=>{tries++;try{const j=await trialChannelStatus(requestId,manageToken);if(completeOnLink&&linkedFor(j,channel)){finishTrial(requestId,manageToken,j);return}if(!completeOnLink&&j.telegram?.linked&&j.vk?.linked){clearInterval(trialWatchTimer);trialWatchTimer=null}}catch{}if(tries>=90&&trialWatchTimer){clearInterval(trialWatchTimer);trialWatchTimer=null}},2000)}async function createTrialRequest(){if(trialRequest)return trialRequest;if(trialCreatePromise)return trialCreatePromise;if(!selected)throw new Error('Сначала выберите время');const data=Object.fromEntries(new FormData(form).entries());data.timezone=tz.value;data.selected_slot_start=slotStart.value;data.selected_slot_end=slotEnd.value;data.preferred_time=$('#chosenSlot').textContent;trialCreatePromise=fetch('/api/public/trial',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(data)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok){if(j.error==='trial_slot_taken'){slotPrefetchKey='';slotPrefetchPromise=null;trialCreatePromise=null;step(2);loadSlots();throw new Error('Это время только что заняли. Выберите другое свободное окно.')}throw new Error(j.error||'Не удалось забронировать время')}const requestId=Number(j.request_id||0),manageToken=String(j.manage_token||'');if(!requestId||!manageToken)throw new Error('Не удалось создать защищённый доступ к пробному');trialRequest=trialCredentials(requestId,manageToken);return trialRequest}).catch(e=>{trialCreatePromise=null;throw e});return trialCreatePromise}async function copyTrialCode(code,button){try{await navigator.clipboard.writeText(code);button.textContent='✓ Код скопирован';button.classList.add('copied')}catch{const input=document.createElement('textarea');input.value=code;input.setAttribute('readonly','');input.style.position='fixed';input.style.opacity='0';document.body.appendChild(input);input.select();document.execCommand('copy');input.remove();button.textContent='✓ Код скопирован';button.classList.add('copied')}}function renderChannelLaunch(channel,j){const status=$('#channelState');if(!status)return;if(channel==='VK'){const code=String(j.vk_code||'').trim(),url=String(j.vk_url||'').trim();status.innerHTML=`<div class="channel-launch"><span class="channel-launch-label">Если VK уже открыт, отправьте этот код:</span><div class="channel-code-row"><code>${code}</code><button type="button" class="copy-code" id="copyTrialCode">⧉ Скопировать код</button></div><a class="channel-open primary" href="${url}" target="_blank" rel="noopener">Перейти в сообщество VK ↗</a><small>После отправки кода вернитесь сюда — подключение подтвердится автоматически.</small></div>`;const copy=$('#copyTrialCode');if(copy)copy.onclick=()=>copyTrialCode(code,copy)}else{const url=String(j.telegram_url||'').trim();status.innerHTML=`<div class="channel-launch"><span class="channel-launch-label">Откройте TutorBot и нажмите Start:</span><a class="channel-open primary" href="${url}" target="_blank" rel="noopener">✈️ Перейти в Telegram</a><small>После запуска бота вернитесь сюда — подключение подтвердится автоматически.</small></div>`}}async function beginTrialChannel(requestId,manageToken,channel,completeOnLink=true){const status=$('#channelState');if(status)status.textContent='Создаю безопасную привязку…';try{const r=await fetch('/api/public/trial/channel/start',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({request_id:requestId,manage_token:manageToken,channel})}),j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Не удалось создать привязку');renderChannelLaunch(channel,j);watchTrialChannels(requestId,manageToken,channel,completeOnLink)}catch(e){if(status)status.textContent=String(e.message||'Ошибка подключения');throw e}}async function connectAtStepThree(channel){if(requiredChannel)return;requiredChannel=channel;state.innerHTML='';document.querySelectorAll('[data-pretrial-channel]').forEach(b=>b.disabled=true);try{const creds=await createTrialRequest();await beginTrialChannel(creds.requestId,creds.manageToken,channel,true);document.querySelectorAll('[data-pretrial-channel]').forEach(b=>{if(b.dataset.pretrialChannel!==channel)b.disabled=false})}catch(e){requiredChannel='';document.querySelectorAll('[data-pretrial-channel]').forEach(b=>b.disabled=false);state.innerHTML=`<div class="error">${String(e.message||'Не удалось подключить мессенджер')}</div>`}}document.querySelectorAll('[data-pretrial-channel]').forEach(b=>b.onclick=()=>connectAtStepThree(b.dataset.pretrialChannel));form.addEventListener('submit',e=>e.preventDefault());step(1);setTimeout(()=>prefetchSlots().catch(()=>{}),0);
+/* Запись на пробный урок: 3 шага (о себе → время → связь). Без фреймворков. */
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var form = $('#trialForm'), state = $('#state'), tz = $('#timezone'), tzSelect = $('#timezoneSelect');
+  var slotStart = $('#slotStart'), slotEnd = $('#slotEnd'), consent = $('#consent');
+  var selected = null, watchTimer = null, prefetchKey = '', prefetchPromise = null;
+  var trialRequest = null, createPromise = null, requiredChannel = '', done = false;
+
+  function goal(name, params) { if (window.adeliaGoal) window.adeliaGoal(name, params); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function safeUrl(u) { u = String(u || '').trim(); return /^https:\/\//i.test(u) ? u : '#'; }
+
+  var ERRORS = {
+    too_many_attempts: 'Слишком много попыток. Попробуйте через полчаса или оставьте телефон.',
+    trial_busy: 'Сейчас много незавершённых записей. Попробуйте через несколько минут или оставьте телефон.',
+    consent_required: 'Отметьте согласие на обработку данных.',
+    phone_invalid: 'Проверьте номер телефона: нужно 10–15 цифр.',
+    name_required: 'Укажите имя.',
+    cross_origin_forbidden: 'Обновите страницу и попробуйте ещё раз.'
+  };
+  function message(code, fallback) { return ERRORS[code] || fallback; }
+
+  /* ---- кто записывается: ученику «ты», родителю «Вы» ---- */
+  var COPY = {
+    student: { name: 'Как тебя зовут', lead: 'Три коротких шага: пара слов о себе, свободное время и способ связи.', parentNote: false },
+    parent: { name: 'Ваше имя', lead: 'Три коротких шага: пара слов об ученике, свободное время и способ связи.', parentNote: true }
+  };
+  function who() { var r = form.querySelector('input[name="who"]:checked'); return r ? r.value : 'student'; }
+  function applyWho() {
+    var c = COPY[who()];
+    $('#nameLabel').textContent = c.name;
+    $('#s-lead').textContent = c.lead;
+    $$('.s-consent__parent').forEach(function (x) { x.hidden = !c.parentNote; });
+  }
+  $$('input[name="who"]').forEach(function (r) { r.addEventListener('change', applyWho); });
+  applyWho();
+
+  /* ---- часовой пояс ---- */
+  var detected = '';
+  try { detected = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+  if (detected && $$('#timezoneSelect option').some(function (o) { return o.value === detected; })) tzSelect.value = detected;
+  else $('#tzHint').textContent = 'Выберите свой часовой пояс — время занятий покажем в нём.';
+  tz.value = tzSelect.value;
+  function tzText() { var o = tzSelect.options[tzSelect.selectedIndex]; return o ? o.text : ''; }
+
+  function slotsUrl() { return '/api/public/trial/slots?timezone=' + encodeURIComponent(tzSelect.value) + '&days=14&duration_minutes=60'; }
+  function prefetch() {
+    var key = tzSelect.value;
+    if (prefetchKey === key && prefetchPromise) return prefetchPromise;
+    prefetchKey = key;
+    prefetchPromise = fetch(slotsUrl(), { cache: 'no-store' }).then(function (r) {
+      return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'Не удалось загрузить расписание'); return d; });
+    }).catch(function (e) { if (prefetchKey === key) prefetchPromise = null; throw e; });
+    return prefetchPromise;
+  }
+  tzSelect.addEventListener('change', function () { tz.value = tzSelect.value; prefetchKey = ''; prefetchPromise = null; prefetch().catch(function () {}); });
+
+  /* ---- шаги ---- */
+  function step(n) {
+    $$('.s-step').forEach(function (x) { x.classList.toggle('is-active', x.getAttribute('data-step') === String(n)); });
+    $$('[data-step-mark]').forEach(function (x) {
+      if (x.getAttribute('data-step-mark') === String(n)) x.setAttribute('aria-current', 'step'); else x.removeAttribute('aria-current');
+    });
+    var active = form.querySelector('.s-step.is-active h2');
+    if (active) { active.tabIndex = -1; active.focus({ preventScroll: true }); }
+    var top = form.getBoundingClientRect().top + window.scrollY - 16;
+    if (window.scrollY > top) window.scrollTo({ top: top, behavior: 'smooth' });
+  }
+  $$('[data-back]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (trialRequest) { $('#channelState').textContent = 'Время уже закреплено за вами. Завершите подключение мессенджера.'; return; }
+      step(+b.getAttribute('data-back'));
+    });
+  });
+
+  var dayFmt = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  function dayName(iso) { return dayFmt.format(new Date(iso)); }
+  function hhmm(iso) { var m = String(iso || '').match(/T(\d{2}):(\d{2})/); return m ? m[1] + ':' + m[2] : ''; }
+
+  function loadSlots() {
+    tz.value = tzSelect.value; step(2);
+    $('#slotZone').textContent = 'Время указано для пояса: ' + tzText();
+    var box = $('#slots'); box.innerHTML = '<p class="s-hint">Ищу свободные окна…</p>'; $('#slotState').innerHTML = '';
+    return prefetch().then(function (d) {
+      var days = d.items || [];
+      if (!days.length) {
+        box.innerHTML = '<div class="s-empty"><b>Свободных окон на ближайшие две недели нет.</b> Оставьте телефон на следующем шаге — преподаватель подберёт время.</div>';
+        var b = document.createElement('button'); b.type = 'button'; b.className = 's-btn'; b.textContent = 'Оставить телефон →';
+        b.addEventListener('click', function () { selected = null; $('#chosenSlot').textContent = 'Время подберём вместе'; step(3); });
+        box.appendChild(b); return;
+      }
+      box.innerHTML = days.map(function (day) {
+        return '<section class="s-day"><h3>' + esc(dayName(day.slots[0].local_start)) + '</h3><div class="s-slots">' +
+          day.slots.map(function (s) {
+            return '<button type="button" class="s-slot" data-start="' + esc(s.start_time) + '" data-end="' + esc(s.end_time) + '" data-local="' + esc(s.local_start) + '">' + esc(s.label) + '</button>';
+          }).join('') + '</div></section>';
+      }).join('');
+      $$('.s-slot').forEach(function (b) {
+        b.addEventListener('click', function () {
+          selected = { start: b.getAttribute('data-start'), end: b.getAttribute('data-end'), local: b.getAttribute('data-local') };
+          slotStart.value = selected.start; slotEnd.value = selected.end;
+          $$('.s-slot').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+          $('#chosenSlot').textContent = dayName(selected.local) + ', ' + hhmm(selected.local) + ' · ' + tzText();
+          goal('trial_slot');
+          setTimeout(function () { step(3); }, 150);
+        });
+      });
+    }).catch(function (e) {
+      box.innerHTML = '';
+      $('#slotState').innerHTML = '<p class="s-error" role="alert">' + esc(e.message || 'Ошибка загрузки расписания') + '</p>';
+    });
+  }
+  $('#toSlots').addEventListener('click', function () {
+    var req = $$('[data-step="1"] [required]');
+    for (var i = 0; i < req.length; i++) if (!req[i].reportValidity()) return;
+    goal('trial_step1');
+    loadSlots();
+  });
+
+  /* ---- заявка ---- */
+  function payload(extra) {
+    var data = {};
+    new FormData(form).forEach(function (v, k) { data[k] = v; });
+    delete data.who;
+    data.consent = consent.checked;
+    data.timezone = tz.value;
+    data.note = [who() === 'parent' ? 'Записывает родитель.' : '', data.note || ''].filter(Boolean).join(' ');
+    if (selected) { data.selected_slot_start = selected.start; data.selected_slot_end = selected.end; data.preferred_time = $('#chosenSlot').textContent; }
+    else { delete data.selected_slot_start; delete data.selected_slot_end; data.preferred_time = 'Подобрать время вместе'; }
+    delete data.phone;
+    return Object.assign(data, extra || {});
+  }
+  function needConsent() {
+    if (consent.checked) return false;
+    consent.focus(); consent.reportValidity();
+    state.innerHTML = '<p class="s-error" role="alert">' + esc(ERRORS.consent_required) + '</p>';
+    return true;
+  }
+  function postTrial(data) {
+    return fetch('/api/public/trial', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(data) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) {
+            if (j.error === 'trial_slot_taken') {
+              prefetchKey = ''; prefetchPromise = null; loadSlots();
+              throw new Error('Это время только что заняли. Выберите другое окно.');
+            }
+            throw new Error(message(j.error, 'Не удалось записаться. Попробуйте ещё раз.'));
+          }
+          return j;
+        });
+      });
+  }
+  function createLinkingRequest() {
+    if (trialRequest) return Promise.resolve(trialRequest);
+    if (createPromise) return createPromise;
+    if (!selected) return Promise.reject(new Error('Сначала выберите время.'));
+    createPromise = postTrial(payload()).then(function (j) {
+      var id = Number(j.request_id || 0), token = String(j.manage_token || '');
+      if (!id || !token) throw new Error('Не удалось создать защищённый доступ к записи.');
+      try { sessionStorage.setItem('adelia_trial_request_id', String(id)); sessionStorage.setItem('adelia_trial_manage_token', token); } catch (e) {}
+      trialRequest = { requestId: id, manageToken: token };
+      return trialRequest;
+    }).catch(function (e) { createPromise = null; throw e; });
+    return createPromise;
+  }
+
+  /* ---- телефон ---- */
+  function postPhone(phone) {
+    if (!trialRequest) return postTrial(payload({ phone: phone }));
+    /* мессенджер уже начали подключать: время закреплено за этой заявкой, просто добавляем телефон */
+    return fetch('/api/public/trial/phone', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ request_id: trialRequest.requestId, manage_token: trialRequest.manageToken, phone: phone }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(message(j.error, 'Не удалось записаться. Попробуйте ещё раз.')); return j; }); });
+  }
+  $('#phoneSubmit').addEventListener('click', function () {
+    if (done) return;
+    state.innerHTML = '';
+    if (needConsent()) return;
+    var phone = $('#phone'), digits = phone.value.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 15) { phone.focus(); state.innerHTML = '<p class="s-error" role="alert">' + esc(ERRORS.phone_invalid) + '</p>'; return; }
+    var btn = $('#phoneSubmit'); btn.disabled = true; btn.textContent = 'Отправляю…';
+    postPhone(phone.value.trim()).then(function (j) {
+      if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+      goal('trial_done', { channel: 'phone' });
+      success(j.request_id, selected ? 'Время закреплено и ждёт подтверждения преподавателя.' : 'Преподаватель свяжется и подберёт удобное время.',
+        'Мы позвоним или напишем по номеру ' + phone.value.trim() + '. Подключить Аделию в Telegram или ВКонтакте можно будет потом.');
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = 'Записаться по телефону';
+      state.innerHTML = '<p class="s-error" role="alert">' + esc(e.message) + '</p>';
+    });
+  });
+
+  /* ---- мессенджер ---- */
+  function linked(j, ch) { return ch === 'TELEGRAM' ? !!(j.telegram && j.telegram.linked) : !!(j.vk && j.vk.linked); }
+  function channelStatus(id, token) {
+    return fetch('/api/public/trial/channel/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify({ request_id: id, manage_token: token }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'status'); return j; }); });
+  }
+  function watch(id, token, ch) {
+    if (watchTimer) clearInterval(watchTimer);
+    var tries = 0;
+    watchTimer = setInterval(function () {
+      tries++;
+      channelStatus(id, token).then(function (j) {
+        if (linked(j, ch)) {
+          clearInterval(watchTimer); watchTimer = null;
+          goal('trial_done', { channel: ch.toLowerCase() });
+          success(id, 'Время закреплено и ждёт подтверждения преподавателя.', 'Аделия уже на связи в ' + (ch === 'VK' ? 'ВКонтакте' : 'Telegram') + ': там появятся ссылка на урок, доска и чат с преподавателем.');
+        }
+      }).catch(function () {});
+      if (tries >= 150 && watchTimer) { clearInterval(watchTimer); watchTimer = null; $('#channelState').textContent = 'Не дождалась подключения. Если вы уже нажали Start, обновите страницу или оставьте телефон.'; }
+    }, 2000);
+  }
+  function renderLaunch(ch, j) {
+    var box = $('#channelState');
+    if (ch === 'VK') {
+      var code = String(j.vk_code || '').trim();
+      box.innerHTML = '<p>Откройте сообщество и отправьте этот код:</p><p class="s-code"><code>' + esc(code) + '</code> <button type="button" class="s-link" id="copyCode">Скопировать</button></p>' +
+        '<a class="s-btn s-btn--ink" href="' + esc(safeUrl(j.vk_url)) + '" target="_blank" rel="noopener">Открыть ВКонтакте ↗</a><p class="s-hint">После отправки кода вернитесь сюда — запись завершится сама.</p>';
+      var copy = $('#copyCode');
+      copy.addEventListener('click', function () {
+        (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(function () { copy.textContent = 'Скопировано'; }, function () { copy.textContent = 'Выделите код вручную'; });
+      });
+    } else {
+      box.innerHTML = '<p>Откройте бота и нажмите «Start»:</p><a class="s-btn s-btn--ink" href="' + esc(safeUrl(j.telegram_url)) + '" target="_blank" rel="noopener">Открыть Telegram ↗</a><p class="s-hint">После запуска бота вернитесь сюда — запись завершится сама.</p>';
+    }
+  }
+  function startChannel(ch) {
+    if (requiredChannel || done) return;
+    state.innerHTML = '';
+    if (needConsent()) return;
+    requiredChannel = ch;
+    $$('[data-pretrial-channel]').forEach(function (b) { b.disabled = true; });
+    $('#channelState').textContent = 'Готовлю подключение…';
+    createLinkingRequest().then(function (c) {
+      return fetch('/api/public/trial/channel/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ request_id: c.requestId, manage_token: c.manageToken, channel: ch }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(message(j.error, 'Не удалось подключить мессенджер.')); return j; }); })
+        .then(function (j) {
+          renderLaunch(ch, j); watch(c.requestId, c.manageToken, ch);
+          $$('[data-pretrial-channel]').forEach(function (b) { if (b.getAttribute('data-pretrial-channel') !== ch) b.disabled = false; });
+          requiredChannel = '';
+        });
+    }).catch(function (e) {
+      requiredChannel = '';
+      $$('[data-pretrial-channel]').forEach(function (b) { b.disabled = false; });
+      $('#channelState').textContent = '';
+      state.innerHTML = '<p class="s-error" role="alert">' + esc(e.message) + '</p>';
+    });
+  }
+  $$('[data-pretrial-channel]').forEach(function (b) { b.addEventListener('click', function () { startChannel(b.getAttribute('data-pretrial-channel')); }); });
+
+  function success(id, title, text) {
+    done = true;
+    var slot = $('#chosenSlot').textContent;
+    form.innerHTML = '<section class="s-step is-active s-done" aria-labelledby="s-done-title">' +
+      '<p class="s-label">Заявка №' + esc(id) + '</p>' +
+      '<h2 id="s-done-title" tabindex="-1">Вы записаны на <em>пробный урок</em></h2>' +
+      (slot ? '<p class="s-done__slot">' + esc(slot) + '</p>' : '') +
+      '<p><b>' + esc(title) + '</b></p><p>' + esc(text) + '</p>' +
+      '<p><a class="s-link" href="/">← На главную</a></p></section>';
+    $$('[data-step-mark]').forEach(function (x) { x.removeAttribute('aria-current'); });
+    var h = $('#s-done-title'); if (h) h.focus();
+  }
+
+  form.addEventListener('submit', function (e) { e.preventDefault(); });
+  goal('trial_open');
+  setTimeout(function () { prefetch().catch(function () {}); }, 0);
+})();

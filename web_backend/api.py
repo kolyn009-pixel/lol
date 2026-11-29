@@ -1,9 +1,9 @@
 """HTTP API for adeliatutor.ru. Separate process, shared TutorBot database."""
-import cgi
 import json
 import os
 import time
 import re
+import threading
 from urllib.parse import quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -26,17 +26,26 @@ from web_backend.pdf_workflow import upload_collection as pdf_upload_collection,
 from web_backend.pdf_storage import MAX_PDF_BYTES
 from web_backend.web_sessions import SESSION_TTL, create_session, read_session, revoke_session
 from homework_attachments import read_for_web
+from web_backend import multipart_form
 
 HOST=os.getenv('ADELIA_WEB_HOST','127.0.0.1');PORT=int(os.getenv('ADELIA_WEB_PORT','8765'))
 _attempts={}
-def _session(role,entity_id):return create_session(role,entity_id,SESSION_TTL)
-def _clean():
- now=time.time()
- for k in [k for k,v in _attempts.items() if now-v[0]>60]:_attempts.pop(k,None)
-def _allowed(ip):
- _clean();now=time.time();start,count=_attempts.get(ip,(now,0))
- if now-start>60:start,count=now,0
- count+=1;_attempts[ip]=(start,count);return count<=12
+_attempts_lock=threading.Lock()
+def _clean(now=None):
+ now=now or time.time()
+ for k in [k for k,v in _attempts.items() if now-v[0]>v[2]]:_attempts.pop(k,None)
+def _allowed(ip,bucket='default',limit=12,window=60):
+ """Per-visitor limiter. `ip` must be the real visitor address (handler._client_ip()), not nginx's 127.0.0.1."""
+ now=time.time();key=(str(bucket),str(ip or ''))
+ with _attempts_lock:
+  if len(_attempts)>5000:_clean(now)
+  start,count,_w=_attempts.get(key,(now,0,window))
+  if now-start>window:start,count=now,0
+  count+=1;_attempts[key]=(start,count,window);return count<=limit
+def client_ip(handler):
+ """Real visitor IP behind nginx; falls back to the socket peer for the bare v1 handler."""
+ fn=getattr(handler,'_client_ip',None)
+ return fn() if callable(fn) else handler.client_address[0]
 
 class Handler(BaseHTTPRequestHandler):
  server_version='AdeliaWeb/1.0'
@@ -60,8 +69,7 @@ class Handler(BaseHTTPRequestHandler):
   if total>MAX_PDF_BYTES+1024*1024:raise ValueError('file_too_large')
   ctype=self.headers.get('Content-Type','')
   if not ctype.lower().startswith('multipart/form-data'):raise ValueError('multipart_required')
-  env={'REQUEST_METHOD':'POST','CONTENT_TYPE':ctype,'CONTENT_LENGTH':str(total)}
-  return cgi.FieldStorage(fp=self.rfile,headers=self.headers,environ=env,keep_blank_values=True)
+  return multipart_form.parse(self.rfile.read(total),ctype)
  def _token(self):
   raw=self.headers.get('Cookie','');return next((p.split('=',1)[1] for p in raw.split('; ') if p.startswith('adelia_session=')),None)
  def _auth(self):return read_session(self._token())
@@ -148,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
    body=self._body()
    if body is None:return self._json(400,{'error':'invalid_json'})
    if path in ('/api/auth/student/code','/api/auth/teacher/code'):
-    if not _allowed(self.client_address[0]):return self._json(429,{'error':'too_many_attempts'})
+    if not _allowed(client_ip(self),'auth-code'):return self._json(429,{'error':'too_many_attempts'})
     result=(consume_student_login_code if path.endswith('student/code') else consume_teacher_login_code)(body.get('code'))
     if result['status']!='ok':return self._json(401,{'error':result['status']})
     if path.endswith('student/code'):

@@ -1,0 +1,50 @@
+name: Site checks
+
+# Быстрые проверки на каждый PR и на рабочие ветки: синтаксис Python и JS + самопроверки,
+# которые не требуют живого сервера. Модули, которые есть только на сервере
+# (см. scripts/server_live_snapshot.sh), здесь не импортируются.
+on:
+  pull_request:
+  push:
+    branches:
+      - 'feat/public-group-registration-20261111'
+      - 'style/adelia-journal-rollout'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: python -m pip install "python-telegram-bot>=20,<23" flask flask-cors requests openpyxl pillow
+      - name: Python syntax
+        run: python -m compileall -q web_backend core handlers integrations final_features database.py
+      - name: JavaScript syntax
+        run: find web -name '*.js' -not -path 'web/vendor/*' -print0 | xargs -0 -n1 node --check
+      - name: Course pages are up to date
+        run: |
+          python scripts/build_course_pages.py
+          git diff --exit-code -- web/courses || (echo "Запустите python3 scripts/build_course_pages.py и закоммитьте результат" && exit 1)
+      - name: Self-tests
+        run: |
+          set -e
+          for t in public_trial_protection multipart_form public_group_registration legal_documents legal_stepup \
+                   availability_timezone adjacent_booking group_weekly_schedule group_workspace message_receipts \
+                   parent_message_scope payment_reversal weekly_payment student_onboarding_start unified_brand; do
+            echo "::group::$t"; python "scripts/${t}_selftest.py"; echo "::endgroup::"
+          done

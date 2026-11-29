@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /app/fonts/
+Allow: /app/assets/
+Disallow: /api/
+Disallow: /app/cabinet/
+Disallow: /app/parent/
+Disallow: /app/lesson/
+Disallow: /onboarding/
+Disallow: /desktop-updates/
+Clean-param: utm_source&utm_medium&utm_campaign&utm_content&utm_term&yclid&format /
+
+Sitemap: https://adeliatutor.ru/sitemap.xml
