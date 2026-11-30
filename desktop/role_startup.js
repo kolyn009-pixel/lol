@@ -3,6 +3,8 @@ const { app, BrowserWindow, ipcMain, session, Menu } = require('electron');
 const path = require('path');
 const APP_ORIGIN = new URL(process.env.ADELIA_DESKTOP_URL || 'https://adeliatutor.ru/app/').origin;
 const APP_URL = APP_ORIGIN + '/app/';
+/* Кабинеты открываются по старым адресам: switch-link.js сам переводит в «Журнал»,
+   учитывая выбор «старый кабинет» и проверяя, что сервер отдаёт «Журнал». */
 let installed=false;
 function mainWindow(){return BrowserWindow.getAllWindows().find(w=>!w.isDestroyed()&&w.webContents.getURL().includes(APP_ORIGIN))||BrowserWindow.getAllWindows().find(w=>!w.isDestroyed())||null}
 async function sessionState(){

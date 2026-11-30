@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="manifest" href="/app/parent/manifest.webmanifest?v=20261129-journal">
+<link rel="apple-touch-icon" sizes="180x180" href="/app/assets/icons/adelia-mark-180.png?v=20261022-unified2">
+<script>/* уведомления установленного приложения родителя: только внутри его области /app/parent/ */
+if (location.pathname.indexOf('/app/parent/') === 0) { var ppwa = document.createElement('script'); ppwa.src = '/app/parent/pwa.js?v=20260929-quiet1'; ppwa.onload = function () { setTimeout(function () { if (window.AdeliaParentPWA) Promise.resolve(window.AdeliaParentPWA.afterAuth()).catch(function () {}); }, 1500); }; document.head.appendChild(ppwa); }</script>
 <title>Главная — Аделия</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/app/assets/icons/adelia-mark-32.png">
 <link rel="stylesheet" href="/app/tokens.css?v=20261122-journal2">
@@ -18,7 +23,7 @@
 <body class="cab">
 <noscript>Для работы кабинета нужен JavaScript.</noscript>
 <script src="/app/parent/legal_gate.js?v=20261002-1"></script>
-<script src="/app/cabinet/core.js?v=20261129-ux1"></script>
+<script src="/app/cabinet/core.js?v=20261130-login1"></script>
 <script>
 (function () {
   var P = '/app/parent/';

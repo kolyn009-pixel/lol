@@ -10,11 +10,17 @@
   /* Установленное приложение преподавателя живёт в /teacher/: держим ссылки внутри этой области,
      иначе телефон откроет страницу во встроенном браузере. /teacher/ отдаёт те же файлы, что /app/. */
   C.teacherScope = /^\/teacher\//.test(location.pathname);
+  /* То же для приложения родителя: оно живёт в /app/parent/, «Журнал» для него — /app/parent/cabinet/parent.html
+     (web/parent/cabinet — ссылка на web/cabinet). */
+  C.parentScope = /^\/app\/parent\/cabinet\//.test(location.pathname);
   C.scoped = function (u) {
-    if (!C.teacherScope || !u) return u;
+    if (!u) return u;
+    if (C.parentScope) return String(u).replace(/^\/app\/cabinet\/parent\.html/, '/app/parent/cabinet/parent.html');
+    if (!C.teacherScope) return u;
     return String(u).replace(/^\/app\/cabinet\//, '/teacher/cabinet/').replace(/^\/app\/teacher\.html/, '/teacher/');
   };
   if (C.teacherScope) { NEWHOME.teacher = C.scoped(NEWHOME.teacher); HOME.teacher = '/teacher/'; }
+  if (C.parentScope) NEWHOME.parent = C.scoped(NEWHOME.parent);
   /* ссылка в старый кабинет: добавляет classic=1, сохраняя параметры раздела и хэш */
   C.classic = function (u) {
     u = C.scoped(u);
@@ -311,6 +317,17 @@
   C.boot = function (opts) {
     var role = opts.role, home = HOME[role];
     document.body.classList.add('cab');
+    /* Вход одним нажатием из бота: …/cabinet/<роль>.html#login=123456.
+       Код сразу убираем из адреса (он не попадает в историю), отправляем на обычный вход по коду и строим кабинет.
+       Код устарел или уже использован — дальше обычная проверка, при отсутствии входа откроется страница входа. */
+    var quick = String(location.hash).match(/^#login=(\d{6})$/);
+    if (quick) {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      sDel(ME_KEY);
+      var again = function () { C.boot(opts); };
+      C.api('/auth/' + role + '/code', { method: 'POST', body: { code: quick[1] } }).then(again, again);
+      return;
+    }
     /* Сессия кэшируется на 5 минут на вкладку: страница строится сразу, проверка идёт параллельно. */
     var cached = sGet(ME_KEY, ME_TTL), built = false;
     if (cached && cached.role === role) { built = true; build(cached); }

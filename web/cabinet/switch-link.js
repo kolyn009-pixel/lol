@@ -26,10 +26,6 @@
     try { return localStorage.getItem('adelia:cabinet') === 'old'; }
     catch (_) { return false; }
   }
-  function chosenJournal() {
-    try { return localStorage.getItem('adelia:cabinet') === 'new'; }
-    catch (_) { return false; }
-  }
   function desktopApp() { return !!(window.adeliaDesktop && window.adeliaDesktop.desktop); }
   /* Установленное приложение может открыть только страницы своей области (/teacher/ или /app/).
      Перед переходом убеждаемся, что сервер действительно отдаёт там «Журнал». */
@@ -41,22 +37,30 @@
   function journalTarget() {
     if (current.searchParams.has('classic')) return null;
     var hash = current.hash.replace(/^#/, '');
-    if (current.search) return null;
+    /* вход в программе для компьютера (?desktop_login=…) не мешает перейти в «Журнал» после входа */
+    var params = new URLSearchParams(current.search); params.delete('desktop_login');
+    if (params.toString()) return null;
     if (hash && !(role === 'teacher' && HASH_PAGE[hash])) return null;
     var url = hash ? next.replace(/[^/]+$/, HASH_PAGE[hash]) : next;
     if (!standalone()) return Promise.resolve(url);
-    if (desktopApp() && !chosenJournal()) return null;
-    if (role !== 'teacher' || (!teacherApp && !desktopApp())) return null;
+    /* Программа для компьютера и установленные приложения тоже открывают «Журнал» по умолчанию
+       (кто выбрал старый кабинет, сюда не попадает — см. prefersClassic).
+       Приложение ученика живёт в /app/ и «Журнал» (/app/cabinet/) в его области.
+       Приложение родителя живёт в /app/parent/: ему открываем «Журнал» по адресу внутри области (/app/parent/cabinet/). */
+    if (role === 'parent' && !desktopApp()) url = '/app/parent/cabinet/parent.html';
+    if (role === 'teacher' && !teacherApp && !desktopApp()) return null;
     return reachable(url.replace(/\?.*$/, '')).then(function (ok) { return ok ? url : null; });
   }
 
   function addLink() {
-    if (standalone() && !desktopApp() && !teacherApp) return;
+    /* в установленном приложении ссылка ведёт на «Журнал» внутри его области, чтобы можно было вернуться из старого кабинета */
+    var href = next;
+    if (standalone() && !desktopApp() && role === 'parent') href = '/app/parent/cabinet/parent.html';
     var a = document.getElementById('cabSwitchLink');
     if (!a) {
       a = document.createElement('a');
       a.id = 'cabSwitchLink';
-      a.href = next;
+      a.href = href;
       a.textContent = 'Кабинет «Журнал»';
       a.addEventListener('click', function () {
         try { localStorage.setItem('adelia:cabinet', 'new'); } catch (_) {}

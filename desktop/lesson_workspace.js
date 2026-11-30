@@ -16,6 +16,7 @@ function isStudentCabinetUrl(raw) {
   if (!u.pathname.startsWith('/app/')) return false;
   if (u.pathname.startsWith('/app/parent/')) return false;
   if (u.pathname === '/app/teacher.html') return false;
+  if (u.pathname.startsWith('/app/cabinet/') && u.pathname !== '/app/cabinet/student.html') return false; // остальные страницы «Журнала» — преподаватель и родитель
     return true;
   } catch (_) { return false; }
 }
