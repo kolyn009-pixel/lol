@@ -46,20 +46,21 @@
     /* Программа для компьютера и установленные приложения тоже открывают «Журнал» по умолчанию
        (кто выбрал старый кабинет, сюда не попадает — см. prefersClassic).
        Приложение ученика живёт в /app/ и «Журнал» (/app/cabinet/) в его области.
-       Приложение родителя живёт в /app/parent/: /app/cabinet/ вне его области, поэтому пока остаётся старый кабинет. */
-    if (role === 'parent' && !desktopApp()) return null;
+       Приложение родителя живёт в /app/parent/: ему открываем «Журнал» по адресу внутри области (/app/parent/cabinet/). */
+    if (role === 'parent' && !desktopApp()) url = '/app/parent/cabinet/parent.html';
     if (role === 'teacher' && !teacherApp && !desktopApp()) return null;
     return reachable(url.replace(/\?.*$/, '')).then(function (ok) { return ok ? url : null; });
   }
 
   function addLink() {
-    /* в приложении родителя «Журнал» вне области, ссылку не показываем; ученику и преподавателю — показываем, чтобы можно было вернуться */
-    if (standalone() && !desktopApp() && !teacherApp && role !== 'student') return;
+    /* в установленном приложении ссылка ведёт на «Журнал» внутри его области, чтобы можно было вернуться из старого кабинета */
+    var href = next;
+    if (standalone() && !desktopApp() && role === 'parent') href = '/app/parent/cabinet/parent.html';
     var a = document.getElementById('cabSwitchLink');
     if (!a) {
       a = document.createElement('a');
       a.id = 'cabSwitchLink';
-      a.href = next;
+      a.href = href;
       a.textContent = 'Кабинет «Журнал»';
       a.addEventListener('click', function () {
         try { localStorage.setItem('adelia:cabinet', 'new'); } catch (_) {}

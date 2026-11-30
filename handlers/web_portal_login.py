@@ -15,7 +15,7 @@ from telegram.ext import CallbackQueryHandler
 import database
 from core import admin_roles
 from web_backend.parent_auth import create_parent_login_code
-from web_backend.student_auth import issue_student_login_code
+from web_backend.student_auth import has_student_credentials, issue_student_login_code
 from web_backend.teacher_auth import issue_teacher_login_code
 
 SITE_URL = "https://adeliatutor.ru"
@@ -45,7 +45,16 @@ def _copy_button(code: str):
     )
 
 
-def _code_markup(code: str, role: str, *, native_copy: bool = True):
+def quick_login_url(code: str, role: str) -> str:
+    """Ссылка «войти одним нажатием»: кабинет «Журнал» сам отправит код и откроется уже с входом.
+
+    Код стоит после #, поэтому не уходит на сервер в адресе и не попадает в журналы nginx.
+    Код тот же одноразовый, что и в сообщении, и действует те же 10 минут.
+    """
+    return f"{SITE_URL}/app/cabinet/{role}.html#login={code}"
+
+
+def _code_markup(code: str, role: str, *, native_copy: bool = True, quick: bool = True):
     if role == "student":
         open_label, url, refresh, back = (
             "🌐 Открыть личный кабинет",
@@ -68,6 +77,9 @@ def _code_markup(code: str, role: str, *, native_copy: bool = True):
             "admin_main",
         )
 
+    if quick:
+        url = quick_login_url(code, role)
+
     copy_button = (
         _copy_button(code)
         if native_copy
@@ -85,12 +97,18 @@ def _code_markup(code: str, role: str, *, native_copy: bool = True):
     ])
 
 
-async def _send_code_message(q, title: str, code: str, role: str, extra: str = ""):
+async def _send_code_message(q, title: str, code: str, role: str, extra: str = "", quick: bool = True):
+    hint = (
+        "Нажмите «Открыть» — кабинет откроется сразу, код вводить не нужно.\n"
+        "Для программы на компьютере скопируйте цифры."
+        if quick else
+        "Нажмите кнопку ниже или скопируйте цифры из сообщения."
+    )
     text = (
         f"{title}\n\n"
         f"Код для входа:\n`{code}`\n\n"
         "Код действует 10 минут и только один раз.\n"
-        "Нажмите кнопку ниже или скопируйте цифры из сообщения."
+        f"{hint}"
     )
     if extra:
         text += f"\n\n{extra}"
@@ -98,7 +116,7 @@ async def _send_code_message(q, title: str, code: str, role: str, extra: str = "
     try:
         await q.message.reply_text(
             text,
-            reply_markup=_code_markup(code, role, native_copy=True),
+            reply_markup=_code_markup(code, role, native_copy=True, quick=quick),
             parse_mode="Markdown",
         )
         print("WEB LOGIN CODE MESSAGE SENT", role, q.from_user.id)
@@ -118,7 +136,7 @@ async def _send_code_message(q, title: str, code: str, role: str, extra: str = "
     try:
         await q.message.reply_text(
             fallback_text,
-            reply_markup=_code_markup(code, role, native_copy=False),
+            reply_markup=_code_markup(code, role, native_copy=False, quick=quick),
         )
         print("WEB LOGIN CODE MESSAGE FALLBACK SENT", role, q.from_user.id)
     except Exception as exc:
@@ -141,6 +159,11 @@ async def student_code(update, context):
         print("WEB LOGIN CODE ISSUE FAILED student", update.effective_user.id, repr(exc))
         await q.answer("Не удалось создать код. Попробуйте ещё раз.", show_alert=True)
         return
+    # Без логина и пароля ученик сначала проходит их создание на /app/ — там же код и нужен.
+    try:
+        quick = bool(has_student_credentials(int(user["id"])))
+    except Exception:
+        quick = False
     await q.answer("Код создан")
     await _send_code_message(
         q,
@@ -148,6 +171,7 @@ async def student_code(update, context):
         code,
         "student",
         "На компьютере введите код на сайте. На телефоне можно сразу открыть кабинет.",
+        quick=quick,
     )
 
 
